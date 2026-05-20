@@ -1,26 +1,257 @@
-@import "tailwindcss";
+/* Font di-host lewat `next/font` di layout (hindari @import Google Fonts → FOIT/reflow = “kedip”). */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-body: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans",
+    sans-serif;
+  --font-heading: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    Arial, "Noto Sans", sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.01em;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.2s ease-out;
+}
+
+/* Hero: progress isi pada indikator slide aktif */
+@keyframes hero-dot-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.hero-dot-fill {
+  transform-origin: left center;
+  animation-name: hero-dot-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Hero: teks & CTA muncul di akhir slide */
+@keyframes hero-overlay-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(2.75rem) scale(0.96);
+    filter: blur(12px);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.015);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes hero-overlay-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-overlay-panel {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2rem);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.hero-overlay-panel--visible {
+  pointer-events: auto;
+  animation: hero-overlay-rise 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-overlay-panel--visible .hero-overlay-item {
+  animation: hero-overlay-item-in 0.75s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hero-overlay-panel--visible .hero-overlay-item:nth-child(1) {
+  animation-delay: 0.12s;
+}
+.hero-overlay-panel--visible .hero-overlay-item:nth-child(2) {
+  animation-delay: 0.22s;
+}
+.hero-overlay-panel--visible .hero-overlay-item:nth-child(3) {
+  animation-delay: 0.32s;
+}
+.hero-overlay-panel--visible .hero-overlay-item:nth-child(4) {
+  animation-delay: 0.42s;
+}
+
+.hero-overlay-gradient {
+  opacity: 0;
+  transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-overlay-gradient--visible {
+  opacity: 1;
+}
+
+/* Trust bar: modal penjelasan */
+@keyframes trust-modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes trust-modal-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(1.5rem) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.trust-modal-root {
+  animation: trust-modal-backdrop-in 0.28s ease-out;
+}
+
+.trust-modal-panel {
+  animation: trust-modal-panel-in 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trust-modal-root,
+  .trust-modal-panel {
+    animation: none !important;
+  }
+
+  .hero-overlay-panel,
+  .hero-overlay-panel--visible,
+  .hero-overlay-panel--visible .hero-overlay-item {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .hero-overlay-panel--visible {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    pointer-events: auto;
+  }
+
+  .hero-overlay-gradient--visible {
+    opacity: 1;
+  }
+}
+
+/* Hero slider 3D (desktop): perspektif + bezel maju ke kamera */
+@media (min-width: 768px) {
+  .hero-3d-perspective {
+    perspective: 1600px;
+    perspective-origin: 50% 42%;
+  }
+
+  .hero-3d-bezel {
+    transform: translateZ(22px);
+    transform-style: preserve-3d;
+    backface-visibility: hidden;
+  }
+}
+
+@media (max-width: 767px) {
+  .hero-3d-stage {
+    transform: none !important;
+  }
+}
+
+/* Voucher UI */
+@keyframes voucher-shine {
+  0% {
+    transform: translateX(-120%) skewX(-12deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-12deg);
+  }
+}
+
+.voucher-card-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 40%,
+    rgba(255, 255, 255, 0.12) 48%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(255, 255, 255, 0.12) 52%,
+    transparent 60%
+  );
+  animation: voucher-shine 4.5s ease-in-out infinite;
+}
+
+.voucher-strip-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Home: scroll reveal sections */
+.scroll-reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+  pointer-events: none;
+}
+
+.scroll-reveal--visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }

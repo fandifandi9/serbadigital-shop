@@ -1,0 +1,39 @@
+@page {
+  size: 95mm 145mm;
+  margin: 0;
+}
+
+/* Layar: area preview; cetak: hanya label */
+@media print {
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .thermal-print-chrome {
+    display: none !important;
+  }
+
+  .thermal-print-shell {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    min-height: 0 !important;
+  }
+
+  .thermal-print-wrap {
+    margin: 0 !important;
+    padding: 0 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .thermal-label-footer-img {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    image-rendering: auto;
+  }
+}

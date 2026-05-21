@@ -10,12 +10,13 @@ import { pb } from "@/lib/pocketbase";
 import { pbFile } from "@/lib/pbImage";
 import { normalizeAddressText } from "@/lib/addressText";
 import { buyerNoteFromSelectedAddress } from "@/lib/orderBuyerNote";
-import { redirectToSignIn } from "@/lib/authNavigation";
+import { promptStorefrontSignIn } from "@/lib/authNavigation";
 import { formatCurrencyId } from "@/lib/formatCurrency";
 import { pocketBaseAuthorizationHeader } from "@/lib/pocketbase";
 import { loadMidtransSnapScript, payWithMidtransSnap } from "@/lib/midtransSnapBrowser";
 import { resolveDokuKeys, resolveMidtransKeys } from "@/lib/gatewaySettings";
-import { checkoutInsufficientStockMessage } from "@/lib/productAvailability";
+import { validateCartLinesStock } from "@/lib/cartStock";
+import { reserveStockForOrder, rollbackOrderAfterReserveFailure } from "@/lib/checkoutStockReserve";
 import { explainDokuCheckoutFailure } from "@/lib/dokuUserMessages";
 import { explainMidtransSnapFailure } from "@/lib/midtransUserMessages";
 import { navigateToExternalPaymentUrl } from "@/lib/browserNavigatePayment";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/userAddressForm";
 import UserAddressFormFields from "@/components/address/UserAddressFormFields";
 import { postCheckoutOrderPath, type CheckoutPayTiming } from "@/lib/postCheckoutNavigation";
+import { fetchCheckoutSettings, type CheckoutSettings } from "@/lib/checkoutSettings";
 import {
   SHIPPING_SERVICE_OPTIONS,
   labelForCanonicalShippingService,
@@ -169,13 +171,18 @@ const benefitScopeOfRecord = (v: VoucherRecord) =>
 export default function CheckoutClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { items, removeSelected } = useCart();
-  const { storefrontUser: user, ready, lang } = useApp();
+  const { items, removeSelected, refreshCartStock } = useCart();
+  const { storefrontUser: user, ready, lang, setShowLogin } = useApp();
 
   useEffect(() => {
     if (!ready) return;
-    if (!user) redirectToSignIn(router, "/checkout");
-  }, [ready, user, router]);
+    if (!user) promptStorefrontSignIn({ returnTo: "/checkout", setShowLogin });
+  }, [ready, user, setShowLogin]);
+
+  useEffect(() => {
+    if (!ready || !user) return;
+    void refreshCartStock();
+  }, [ready, user, refreshCartStock]);
 
   useEffect(() => {
     captureAffiliateRefFromUrl(searchParams.toString());
@@ -460,27 +467,27 @@ export default function CheckoutClient() {
 
   // ================= PAYMENT MODE =================
   const [paymentMode, setPaymentMode] = useState<"manual" | "gateway">("manual");
+  const [checkoutSettings, setCheckoutSettings] = useState<CheckoutSettings | null>(null);
+  const [paymentSettingsError, setPaymentSettingsError] = useState<string | null>(null);
   /** Bayar sekarang → langsung ke halaman pembayaran; bayar nanti → konfirmasi pesanan saja. */
   const [payTiming, setPayTiming] = useState<CheckoutPayTiming>("now");
 
   useEffect(() => {
     const load = async () => {
-      try {
-        const s = await pb.collection("settings").getFullList();
-        const settings = s[0];
-
-        if (!settings) {
-          alert("Metode pembayaran belum disetting admin");
-          return;
-        }
-
-        setPaymentMode(settings.payment_mode);
-      } catch (err) {
-        console.error("LOAD PAYMENT MODE ERROR:", err);
+      const settings = await fetchCheckoutSettings();
+      if (!settings) {
+        setPaymentSettingsError(
+          "Metode pembayaran belum disetting admin. Lengkapi di Admin → Pengaturan → Pembayaran (transfer atau gateway), lalu simpan.",
+        );
+        setCheckoutSettings(null);
+        return;
       }
+      setPaymentSettingsError(null);
+      setCheckoutSettings(settings);
+      setPaymentMode(settings.payment_mode);
     };
 
-    load();
+    void load();
   }, []);
 
   // ================= UNIQUE CODE =================
@@ -651,51 +658,15 @@ export default function CheckoutClient() {
 
   // ================= CHECKOUT =================
   const validateStockBeforeCheckout = async (orderItems: CheckoutItem[]) => {
-    const mergedByKey = new Map<string, { qty: number; product_id: string; variant_id?: string; name: string }>()
-
-    for (const item of orderItems) {
-      const key = item.variant_id ? `${item.product_id}::${item.variant_id}` : item.product_id
-      const prev = mergedByKey.get(key)
-      if (prev) {
-        prev.qty += item.quantity
-        continue
-      }
-      mergedByKey.set(key, {
-        qty: item.quantity,
+    await validateCartLinesStock(
+      orderItems.map((item) => ({
         product_id: item.product_id,
         variant_id: item.variant_id,
         name: item.name,
-      })
-    }
-
-    for (const entry of mergedByKey.values()) {
-      if (entry.variant_id) {
-        const variant = await pb.collection("product_variants").getOne<{ stock?: number }>(entry.variant_id)
-        const available = Math.max(0, Number(variant.stock) || 0)
-        if (available < entry.qty) {
-          throw new Error(
-            checkoutInsufficientStockMessage({
-              name: entry.name,
-              variant: true,
-              lang: lang === "EN" ? "EN" : "ID",
-            })
-          )
-        }
-        continue
-      }
-
-      const product = await pb.collection("products").getOne<{ stock?: number }>(entry.product_id)
-      const available = Math.max(0, Number(product.stock) || 0)
-      if (available < entry.qty) {
-        throw new Error(
-          checkoutInsufficientStockMessage({
-            name: entry.name,
-            variant: false,
-            lang: lang === "EN" ? "EN" : "ID",
-          })
-        )
-      }
-    }
+        quantity: item.quantity,
+      })),
+      lang === "EN" ? "EN" : "ID",
+    )
   }
 
   const applyVoucher = async (codeOverride?: string) => {
@@ -861,16 +832,31 @@ export default function CheckoutClient() {
     setLoading(true);
 
     try {
-      const s = await pb.collection("settings").getFullList();
-      const settings = s[0];
-
+      let settings = checkoutSettings;
       if (!settings) {
-        alert("Setting pembayaran belum ada");
+        settings = await fetchCheckoutSettings();
+      }
+      if (!settings) {
+        alert(
+          paymentSettingsError ||
+            "Metode pembayaran belum disetting admin. Lengkapi di Admin → Pengaturan → Pembayaran.",
+        );
         return;
       }
 
+      const syncedItems = await refreshCartStock();
+      const itemsToValidate = syncedItems.filter((i) => i.selected) as CheckoutItem[];
+      if (itemsToValidate.length === 0) {
+        alert(lang === "EN" ? "Cart is empty." : "Keranjang kosong.");
+        return;
+      }
       const orderNumber = await getNextOrderNumber();
-      await validateStockBeforeCheckout(selectedItems)
+      await validateStockBeforeCheckout(itemsToValidate);
+      const checkoutSubtotal = itemsToValidate.reduce((acc, i) => acc + i.price * i.quantity, 0);
+      const checkoutWeight = itemsToValidate.reduce(
+        (acc, item) => acc + (item.weight || 0) * item.quantity,
+        0,
+      );
       const finalPriceVoucherDiscount = computeVoucherDiscount(appliedPriceVoucher);
       const finalShippingVoucherDiscount = computeVoucherDiscount(appliedShippingVoucher);
       const finalVoucherDiscount = finalPriceVoucherDiscount + finalShippingVoucherDiscount;
@@ -987,9 +973,27 @@ export default function CheckoutClient() {
         }
       }
 
+      const reserveLines = itemsToValidate.map((item) => ({
+        product_id: item.product_id,
+        variant_id: item.variant_id,
+        quantity: item.quantity,
+        name: item.name,
+      }));
+
+      const createAndReserveOrder = async (payload: Record<string, unknown>) => {
+        const order = await createOrderWithVoucherFallback(payload);
+        try {
+          await reserveStockForOrder(order.id, reserveLines);
+        } catch (reserveErr) {
+          await rollbackOrderAfterReserveFailure(order.id);
+          throw reserveErr;
+        }
+        return order;
+      };
+
       // ================= MANUAL =================
       if (settings.payment_mode === "manual") {
-        const order = await createOrderWithVoucherFallback({
+        const order = await createAndReserveOrder({
           order_number: orderNumber,
           
           user_id: pb.authStore.model?.id,
@@ -998,9 +1002,9 @@ export default function CheckoutClient() {
           ...shippingContact,
           ...(checkoutBuyerNote ? { buyer_note: checkoutBuyerNote } : {}),
 
-          items: JSON.stringify(selectedItems),
+          items: JSON.stringify(itemsToValidate),
 
-          subtotal: subtotal,
+          subtotal: checkoutSubtotal,
           ...(primaryVoucherId ? { voucher_id: primaryVoucherId } : {}),
           voucher_code: appliedVoucherCodes,
           voucher_title: appliedVoucherTitles,
@@ -1012,16 +1016,16 @@ export default function CheckoutClient() {
           shipping_cost: shipping,
 
           service: selectedService,
-          total_weight: totalWeight,
+          total_weight: checkoutWeight,
           charge_weight: chargeWeightKg,
 
           unique_code: uniqueCode,
           total:
-            Math.max(0, subtotal - finalPriceVoucherDiscount) +
+            Math.max(0, checkoutSubtotal - finalPriceVoucherDiscount) +
             Math.max(0, shipping - finalShippingVoucherDiscount) +
             uniqueCode,
           grand_total:
-            Math.max(0, subtotal - finalPriceVoucherDiscount) +
+            Math.max(0, checkoutSubtotal - finalPriceVoucherDiscount) +
             Math.max(0, shipping - finalShippingVoucherDiscount) +
             uniqueCode,
 
@@ -1079,9 +1083,9 @@ export default function CheckoutClient() {
           ...shippingContact,
           ...(checkoutBuyerNote ? { buyer_note: checkoutBuyerNote } : {}),
 
-          items: JSON.stringify(selectedItems),
+          items: JSON.stringify(itemsToValidate),
 
-          subtotal: subtotal,
+          subtotal: checkoutSubtotal,
           ...(primaryVoucherId ? { voucher_id: primaryVoucherId } : {}),
           voucher_code: appliedVoucherCodes,
           voucher_title: appliedVoucherTitles,
@@ -1092,7 +1096,7 @@ export default function CheckoutClient() {
           voucher_shipping_discount: finalShippingVoucherDiscount,
           shipping_cost: shipping,
           service: selectedService,
-          total_weight: totalWeight,
+          total_weight: checkoutWeight,
           charge_weight: chargeWeightKg,
 
           unique_code: 0,
@@ -1101,9 +1105,11 @@ export default function CheckoutClient() {
           account_holder: String(settings.account_holder ?? ""),
 
           total:
-            Math.max(0, subtotal - finalPriceVoucherDiscount) + Math.max(0, shipping - finalShippingVoucherDiscount),
+            Math.max(0, checkoutSubtotal - finalPriceVoucherDiscount) +
+            Math.max(0, shipping - finalShippingVoucherDiscount),
           grand_total:
-            Math.max(0, subtotal - finalPriceVoucherDiscount) + Math.max(0, shipping - finalShippingVoucherDiscount),
+            Math.max(0, checkoutSubtotal - finalPriceVoucherDiscount) +
+            Math.max(0, shipping - finalShippingVoucherDiscount),
 
           /** PB `payment_method` select: hanya manual | transfer — gateway memakai transfer + payment_mode. */
           payment_method: "transfer",
@@ -1125,7 +1131,7 @@ export default function CheckoutClient() {
             return;
           }
 
-          const order = await createOrderWithVoucherFallback(gatewayOrderPayload);
+          const order = await createAndReserveOrder(gatewayOrderPayload);
 
           void notifyAdminActivity({
             type: "order_created",
@@ -1192,7 +1198,7 @@ export default function CheckoutClient() {
             return;
           }
 
-          const order = await createOrderWithVoucherFallback(gatewayOrderPayload);
+          const order = await createAndReserveOrder(gatewayOrderPayload);
 
           void notifyAdminActivity({
             type: "order_created",
@@ -1262,7 +1268,30 @@ export default function CheckoutClient() {
     shippingAvailable === false && !loading && !checkoutLocked && !gatewayRedirectMessage;
 
   // ================= UI =================
-  if (!ready || !user) return null;
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-100/90 text-sm text-gray-500">
+        {lang === "EN" ? "Loading checkout…" : "Memuat checkout…"}
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-zinc-100/90 px-4 text-center">
+        <p className="text-sm text-gray-600">
+          {lang === "EN" ? "Sign in to complete your order." : "Masuk untuk menyelesaikan pesanan."}
+        </p>
+        <button
+          type="button"
+          onClick={() => promptStorefrontSignIn({ returnTo: "/checkout", setShowLogin })}
+          className="rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-black"
+        >
+          {lang === "EN" ? "Sign in" : "Masuk"}
+        </button>
+      </div>
+    );
+  }
 
   const inputClass =
     "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10";
@@ -1696,6 +1725,12 @@ export default function CheckoutClient() {
                   )}
                 </div>
             </div>
+
+            {paymentSettingsError ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-950">
+                {paymentSettingsError}
+              </div>
+            ) : null}
 
             <div className="rounded-xl bg-gray-50 p-3 sm:p-4">
               <p className={sectionTitleClass}>Ringkasan pembayaran</p>

@@ -381,10 +381,10 @@ function OrdersPageClient() {
 
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             for (const it of items) {
                               if (!it.id) continue
-                              addToCart({
+                              await addToCart({
                                 id: it.variant_id ? `${it.product_id || it.id}::${it.variant_id}` : (it.id || ""),
                                 product_id: it.product_id || (it.id || ""),
                                 variant_id: it.variant_id,

@@ -83,6 +83,17 @@ export function completeStorefrontAuthRedirect(
   router.replace("/")
 }
 
+type SignInPromptOptions = {
+  returnTo?: string
+  setShowLogin: (open: boolean) => void
+}
+
+/** Buka modal login di halaman saat ini (tanpa pindah route — hindari kedip checkout/cart). */
+export function promptStorefrontSignIn({ returnTo, setShowLogin }: SignInPromptOptions) {
+  if (returnTo && isSafeInternalPath(returnTo)) setAuthReturnTo(returnTo)
+  setShowLogin(true)
+}
+
 /** Halaman butuh login — simpan tujuan kembali + pertahankan ?ref= di URL login. */
 export function redirectToSignIn(router: RouterLike, returnTo?: string) {
   const ref = getStoredAffiliateRef()
@@ -100,8 +111,15 @@ export function redirectToSignIn(router: RouterLike, returnTo?: string) {
   else router.replace(dest)
 }
 
-/** Setelah keluar: bersihkan sesi dan kembali ke beranda. */
+export const AUTH_LOGOUT_EVENT = "serba-auth-logout"
+
+/** Setelah keluar: bersihkan sesi dan kembali ke beranda (tanpa animasi navbar bergetar). */
 export function signOutToHome(router: RouterLike, setUser: (user: null) => void) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(AUTH_LOGOUT_EVENT))
+    document.body.style.overflow = ""
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" in window ? "instant" : "auto" })
+  }
   pb.authStore.clear()
   setUser(null)
   router.replace("/")

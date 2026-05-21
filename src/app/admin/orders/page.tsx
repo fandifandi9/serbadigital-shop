@@ -19,6 +19,7 @@ import { formatCurrencyId as formatCurrency } from "@/lib/formatCurrency"
 import { resolveDokuKeys, resolveMidtransKeys } from "@/lib/gatewaySettings"
 import { printShippingLabelForOrder } from "@/lib/shippingLabelOrder"
 import { tryRecordAffiliateCommissionsForOrder } from "@/lib/affiliateCommissions"
+import { releaseStockReservationsForOrder } from "@/lib/stockReservation"
 
 type OrderStatus = "pending" | "processing" | "shipped" | "completed" | "cancelled"
 type PaymentStatus = "pending" | "paid" | "checking" | "waiting_verification"
@@ -178,6 +179,8 @@ export default function AdminOrdersPage() {
   const applyOrderCompletionEffects = async (orderId: string, force = false) => {
     const currentOrder = await pb.collection("orders").getOne<AdminOrder>(orderId)
     if (currentOrder.stock_applied && !force) return
+
+    await releaseStockReservationsForOrder(pb, orderId, "consumed")
 
     const items = parseItems(currentOrder.items)
     for (const item of items) {

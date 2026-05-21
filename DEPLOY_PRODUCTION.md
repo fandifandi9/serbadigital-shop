@@ -15,15 +15,23 @@ Checklist ini untuk go-live aman dan cepat untuk project `serbadigital`.
 
 Gunakan `.env.production.example` sebagai acuan, lalu isi di platform deploy (Vercel/Render/VM), **jangan commit secret**.
 
-- [ ] `NEXT_PUBLIC_APP_URL` = domain production (contoh `https://tokomu.com`)
-- [ ] `NEXT_PUBLIC_POCKETBASE_URL` = URL PocketBase production
-- [ ] `POCKETBASE_URL` (opsional, jika server route butuh endpoint internal berbeda)
+- [ ] `NEXT_PUBLIC_APP_URL` = domain production (contoh `https://serbadigitalid.com`)
+- [ ] `NEXT_PUBLIC_POCKETBASE_URL` = URL PocketBase production (contoh `https://pb.serbadigitalid.com`)
+- [ ] `POCKETBASE_URL` dan `PB_URL_SERVER` — isi sama dengan URL PB production agar lokal & VPS identik
 - [ ] `POCKETBASE_ADMIN_EMAIL`
 - [ ] `POCKETBASE_ADMIN_PASSWORD`
 
 Validasi cepat:
 - [ ] Login admin berhasil.
 - [ ] Halaman produk bisa ambil data dari PocketBase production.
+
+**Dev lokal mengarah ke PB VPS:** salin `.env.local.example` → `.env.local`, isi domain production. Di PocketBase Admin → Settings → **Allowed Origins**, tambahkan `http://localhost:3000` (dan port dev lain jika dipakai). Restart `npm run dev` setelah mengubah env.
+
+## Reservasi stok (24 jam)
+
+- Buat koleksi PocketBase `stock_reservations` — panduan: [STOCK_RESERVATIONS.md](./STOCK_RESERVATIONS.md).
+- Cron VPS: `POST /api/cron/release-stock-reservations` dengan `Authorization: Bearer` (`STOCK_CRON_SECRET` atau `AFFILIATE_CRON_SECRET`).
+- Checkout otomatis reservasi stok; lepas setelah 24 jam tanpa bayar atau saat pesanan dibatalkan.
 
 ## 3) PocketBase Production Readiness
 

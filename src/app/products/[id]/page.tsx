@@ -21,6 +21,8 @@ import Link from "next/link"
 import ProductVoucherPanel from "@/components/vouchers/ProductVoucherPanel"
 import { captureAffiliateRefFromUrl } from "@/lib/affiliateReferral"
 import { redirectToSignIn } from "@/lib/authNavigation"
+import { buildCartItemId } from "@/lib/cartStock"
+import CartQuantityInput from "@/components/cart/CartQuantityInput"
 import AffiliateGuestCheckoutBar from "@/components/affiliate/AffiliateGuestCheckoutBar"
 import BrandMark from "@/components/brand/BrandMark"
 import {
@@ -31,8 +33,6 @@ import {
   Heart,
   Link2,
   MessageCircle,
-  Minus,
-  Plus,
   ShoppingCart,
   Star,
   Truck,
@@ -431,7 +431,7 @@ export default function ProductDetailPage() {
 
   const flexibleSpecs = parseProductSpecs(product.specs_json)
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     captureAffiliateRefFromUrl(searchParams.toString())
     if (!user) {
       const returnPath =
@@ -451,9 +451,9 @@ export default function ProductDetailPage() {
       return false
     }
     setAdding(true)
-    const cartId = selectedVariant ? `${product.id}::${selectedVariant.id}` : product.id
+    const cartId = buildCartItemId(product.id, selectedVariant?.id)
 
-    addToCart({
+    const ok = await addToCart({
       id: cartId,
       name: product.name_id || product.name_en || "Produk",
       brand: product.brand,
@@ -471,6 +471,11 @@ export default function ProductDetailPage() {
       variant_id: selectedVariant?.id,
     })
 
+    if (!ok) {
+      setAdding(false)
+      return false
+    }
+
     window.dispatchEvent(
       new CustomEvent("toast", {
         detail: {
@@ -484,8 +489,9 @@ export default function ProductDetailPage() {
   }
 
   const handleBuyNow = () => {
-    const added = handleAddToCart()
-    if (added) router.push("/cart")
+    void handleAddToCart().then((added) => {
+      if (added) router.push("/cart")
+    })
   }
 
   const handlePrevImage = () => {
@@ -697,32 +703,13 @@ export default function ProductDetailPage() {
               <div className="flex flex-wrap items-center gap-4">
                 <div className="text-sm font-semibold text-gray-700">Jumlah</div>
 
-                <div className="inline-flex items-center overflow-hidden rounded-xl border border-gray-200 bg-white">
-                  <button
-                    type="button"
-                    onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    disabled={needsVariantChoice}
-                    className="px-3 py-2 text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Kurangi"
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-                  <div className="min-w-12 px-4 py-2 text-center text-sm font-semibold">{qty}</div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setQty((q) => {
-                        const cap = needsVariantChoice ? q : Math.max(1, effectiveStock)
-                        return Math.min(q + 1, cap)
-                      })
-                    }
-                    disabled={needsVariantChoice || effectiveStock <= 0 || qty >= effectiveStock}
-                    className="px-3 py-2 text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Tambah"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
+                <CartQuantityInput
+                  value={qty}
+                  max={needsVariantChoice ? 0 : effectiveStock}
+                  disabled={needsVariantChoice || effectiveStock <= 0}
+                  lang={lang === "EN" ? "EN" : "ID"}
+                  onChange={setQty}
+                />
               </div>
               <div
                 className={`mt-3 text-sm font-medium ${
@@ -1215,8 +1202,8 @@ export default function ProductDetailPage() {
                           )
                           return
                         }
-                        addToCart({
-                          id: p.id,
+                        void addToCart({
+                          id: buildCartItemId(p.id),
                           product_id: p.id,
                           name: p.name_id || p.name_en || "Produk",
                           brand: p.brand,

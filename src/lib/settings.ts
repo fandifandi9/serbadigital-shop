@@ -1,6 +1,7 @@
 import PocketBase from "pocketbase"
+import { PB_URL_SERVER } from "@/lib/pocketbaseServer"
 
-const pb = new PocketBase("http://127.0.0.1:8090")
+const pb = new PocketBase(PB_URL_SERVER)
 
 export const getPaymentMode = async (): Promise<"manual" | "gateway"> => {
   try {

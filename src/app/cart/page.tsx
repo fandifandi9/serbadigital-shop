@@ -7,8 +7,9 @@ import { useRouter } from "next/navigation"
 import { pbFile } from "@/lib/pbImage"
 import { pb } from "@/lib/pocketbase"
 import Link from "next/link"
-import { redirectToSignIn } from "@/lib/authNavigation"
-import { ArrowLeft, Minus, Plus, ShieldCheck, Trash2 } from "lucide-react"
+import { promptStorefrontSignIn } from "@/lib/authNavigation"
+import { ArrowLeft, ShieldCheck, Trash2 } from "lucide-react"
+import CartQuantityInput from "@/components/cart/CartQuantityInput"
 
 const formatCurrency = (value?: number) => `Rp ${(value || 0).toLocaleString("id-ID")}`
 
@@ -34,8 +35,9 @@ const benefitScopeOf = (v: VoucherLite) =>
   String(v.benefit_scope || "price").toLowerCase() === "shipping" ? "shipping" : "price"
 
 export default function CartPage() {
-  const { items, updateQty, toggleItem, toggleAll, setAllSelected, removeItem } = useCart()
-  const { storefrontUser: user, ready } = useApp()
+  const { items, updateQty, toggleItem, toggleAll, setAllSelected, removeItem, getMaxQty, refreshCartStock, stockSyncing } =
+    useCart()
+  const { storefrontUser: user, ready, setShowLogin, lang } = useApp()
   const router = useRouter()
 
   /** Preferensi untuk dibawa ke checkout (URL) — pemakaian resmi di checkout */
@@ -46,8 +48,13 @@ export default function CartPage() {
 
   useEffect(() => {
     if (!ready) return
-    if (!user) redirectToSignIn(router, "/cart")
-  }, [ready, user, router])
+    if (!user) promptStorefrontSignIn({ returnTo: "/cart", setShowLogin })
+  }, [ready, user, setShowLogin])
+
+  useEffect(() => {
+    if (!ready || !user) return
+    void refreshCartStock()
+  }, [ready, user, refreshCartStock])
 
   useEffect(() => {
     let cancelled = false
@@ -220,7 +227,30 @@ export default function CartPage() {
     router.push(q ? `/checkout?${q}` : "/checkout")
   }
 
-  if (!ready || !user) return null
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-gray-500">
+        {lang === "EN" ? "Loading cart…" : "Memuat keranjang…"}
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm text-gray-600">
+          {lang === "EN" ? "Sign in to view your cart." : "Masuk untuk melihat keranjang."}
+        </p>
+        <button
+          type="button"
+          onClick={() => promptStorefrontSignIn({ returnTo: "/cart", setShowLogin })}
+          className="rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-black"
+        >
+          {lang === "EN" ? "Sign in" : "Masuk"}
+        </button>
+      </div>
+    )
+  }
 
   // ================= UI =================
   return (
@@ -322,6 +352,15 @@ export default function CartPage() {
                             {item.sku && (
                               <span className="rounded-full bg-gray-100 px-3 py-1">SKU: {item.sku}</span>
                             )}
+                            {(() => {
+                              const max = getMaxQty(item)
+                              if (max === null) return null
+                              return (
+                                <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-900">
+                                  {lang === "EN" ? `Stock: ${max}` : `Stok: ${max}`}
+                                </span>
+                              )
+                            })()}
                           </div>
                         </div>
 
@@ -347,27 +386,12 @@ export default function CartPage() {
                         </div>
 
                         <div className="flex items-center gap-4">
-                          <div className="inline-flex items-center overflow-hidden rounded-xl border border-gray-200 bg-white">
-                            <button
-                              type="button"
-                              onClick={() => updateQty(item.id, Math.max(1, item.quantity - 1))}
-                              className="px-3 py-2 text-gray-700 hover:bg-gray-50"
-                              aria-label="-"
-                            >
-                              <Minus className="h-4 w-4" />
-                            </button>
-                            <div className="min-w-10 px-3 py-2 text-center text-sm font-semibold">
-                              {item.quantity}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => updateQty(item.id, item.quantity + 1)}
-                              className="px-3 py-2 text-gray-700 hover:bg-gray-50"
-                              aria-label="+"
-                            >
-                              <Plus className="h-4 w-4" />
-                            </button>
-                          </div>
+                          <CartQuantityInput
+                            value={item.quantity}
+                            max={getMaxQty(item)}
+                            lang={lang === "EN" ? "EN" : "ID"}
+                            onChange={(qty) => updateQty(item.id, qty)}
+                          />
 
                           <div className="text-right">
                             <div className="text-xs text-gray-500">Subtotal:</div>

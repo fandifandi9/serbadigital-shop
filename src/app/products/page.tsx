@@ -15,6 +15,7 @@ import { useCart } from "@/context/CartContext"
 import ProductCard, { type ProductCardProduct } from "@/components/ProductCard"
 import ScrollReveal from "@/components/home/ScrollReveal"
 import { captureAffiliateRefFromUrl } from "@/lib/affiliateReferral"
+import { buildCartItemId } from "@/lib/cartStock"
 import { Grid3X3, List, Search, SlidersHorizontal, X } from "lucide-react"
 import ProductFiltersPanel from "@/components/products/ProductFiltersPanel"
 
@@ -622,8 +623,8 @@ function ProductsPageContent() {
                 }
                 onAddToCart={(selected) => {
                   const nextPrice = Math.max(0, Number(selected?.price ?? p.display_price ?? p.price) || 0)
-                  addToCart({
-                    id: selected?.variant_id ? `${p.id}:${selected.variant_id}` : p.id,
+                  void addToCart({
+                    id: buildCartItemId(p.id, selected?.variant_id),
                     product_id: p.id,
                     variant_id: selected?.variant_id,
                     name: p.name_id || p.name_en || "Produk",

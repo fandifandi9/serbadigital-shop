@@ -1,9 +1,30 @@
 "use client"
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { ReactNode } from "react"
 import { pb } from "@/lib/pocketbase"
 import { storefrontUserIdFromRecord } from "@/lib/authRoles"
+import {
+  applyStockLimitsToCartItems,
+  buildCartItemId,
+  cartAddBlockedMessage,
+  cartLineStockKey,
+  cartMaxStockMessage,
+  cartStockToastMessage,
+  clampQuantityToStock,
+  dispatchCartStockToast,
+  fetchStockLimits,
+  type CartStockAdjustment,
+} from "@/lib/cartStock"
 
 type CartItem = {
   id: string
@@ -28,7 +49,12 @@ type CartItemInput = Omit<CartItem, "selected"> & {
 
 type CartType = {
   items: CartItem[]
-  addToCart: (item: CartItemInput) => void
+  /** Stok terbaru per baris (key: product_id::variant_id atau product_id). */
+  stockLimits: Record<string, number>
+  stockSyncing: boolean
+  refreshCartStock: () => Promise<CartItem[]>
+  getMaxQty: (item: Pick<CartItem, "product_id" | "variant_id">) => number | null
+  addToCart: (item: CartItemInput) => Promise<boolean>
   setItemQty: (id: string, qty: number) => void
   updateQty: (id: string, qty: number) => void
   toggleItem: (id: string) => void
@@ -151,8 +177,60 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false)
 
   const [items, setItems] = useState<CartItem[]>([])
+  const [stockLimits, setStockLimits] = useState<Record<string, number>>({})
+  const [stockSyncing, setStockSyncing] = useState(false)
+  const itemsRef = useRef<CartItem[]>([])
+  const stockSyncingRef = useRef(false)
 
   const key = useMemo(() => getStorageKey(userId), [userId])
+
+  itemsRef.current = items
+
+  const notifyStockAdjustments = (adjustments: CartStockAdjustment[], lang: "EN" | "ID" = "ID") => {
+    const msg = cartStockToastMessage(adjustments, lang)
+    if (msg) dispatchCartStockToast(msg)
+  }
+
+  const refreshCartStock = useCallback(async (): Promise<CartItem[]> => {
+    if (stockSyncingRef.current) return itemsRef.current
+    const current = itemsRef.current
+    if (!current.length) {
+      setStockLimits({})
+      return []
+    }
+
+    stockSyncingRef.current = true
+    setStockSyncing(true)
+    try {
+      const lines = current.map((i) => ({
+        product_id: i.product_id,
+        variant_id: i.variant_id,
+        name: i.name,
+        quantity: i.quantity,
+      }))
+      const limits = await fetchStockLimits(lines)
+      setStockLimits(limits)
+      const { items: clamped, adjustments } = applyStockLimitsToCartItems(current, limits)
+      if (adjustments.length) {
+        setItems(clamped)
+        itemsRef.current = clamped
+        notifyStockAdjustments(adjustments)
+      }
+      return adjustments.length ? clamped : current
+    } catch (err) {
+      console.warn("REFRESH CART STOCK FAILED:", err)
+      return current
+    } finally {
+      stockSyncingRef.current = false
+      setStockSyncing(false)
+    }
+  }, [])
+
+  const getMaxQty = (item: Pick<CartItem, "product_id" | "variant_id">): number | null => {
+    const key = cartLineStockKey(item.product_id, item.variant_id)
+    if (stockLimits[key] === undefined) return null
+    return Math.max(0, stockLimits[key])
+  }
 
   // Muat keranjang sebelum paint berikutnya (microtask), bukan setTimeout(0) satu frame — kurangi kedip; setState lewat callback untuk eslint.
   useLayoutEffect(() => {
@@ -254,6 +332,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
         setItems(next)
         prevUserId = nextUserId
+        if (next.length > 0) {
+          queueMicrotask(() => void refreshCartStock())
+        }
       })()
     }
 
@@ -285,36 +366,126 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer)
   }, [items, userId, mounted])
 
-  const addToCart = (item: CartItemInput) => {
+  const cartLinesKey = useMemo(
+    () =>
+      items
+        .map((i) => `${i.product_id}::${i.variant_id || ""}`)
+        .sort()
+        .join("|"),
+    [items],
+  )
+
+  // Sinkron stok live dari PocketBase saat isi keranjang berubah.
+  useEffect(() => {
+    if (!mounted || !items.length) return
+    const timer = window.setTimeout(() => {
+      void refreshCartStock()
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [mounted, cartLinesKey, refreshCartStock, items.length])
+
+  useEffect(() => {
+    if (!mounted) return
+    const onFocus = () => void refreshCartStock()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [mounted, refreshCartStock])
+
+  const addToCart = async (item: CartItemInput): Promise<boolean> => {
     const uid = pb.authStore.record?.id || null
     if (!uid) {
       window.location.href = "/register"
-      return
+      return false
     }
+
+    const product_id = String(item.product_id || "").trim()
+    if (!product_id) return false
+
+    const variant_id = item.variant_id ? String(item.variant_id).trim() : undefined
+    const cartId = buildCartItemId(product_id, variant_id)
+    const lineKey = cartLineStockKey(product_id, variant_id)
+
+    let limits: Record<string, number>
+    try {
+      limits = await fetchStockLimits([{ product_id, variant_id, name: item.name }])
+    } catch (err) {
+      console.warn("addToCart stock check failed:", err)
+      return false
+    }
+
+    const max = limits[lineKey] ?? 0
+    setStockLimits((prev) => ({ ...prev, [lineKey]: max }))
+
+    if (max <= 0) {
+      dispatchCartStockToast(cartAddBlockedMessage("ID", item.name || "Produk"))
+      return false
+    }
+
+    const addQty = Math.max(1, Number(item.quantity) || 1)
+    let blockedByMax = false
+
     setItems((prev) => {
-      const exist = prev.find((i) => i.id === item.id)
+      const exist = prev.find((i) => i.id === cartId)
+      const desired = exist ? exist.quantity + addQty : addQty
+      const nextQty = clampQuantityToStock(desired, max)
+      if (desired > nextQty) blockedByMax = true
+
       if (exist) {
-        return prev.map((i) =>
-          i.id === item.id
-            ? { ...i, quantity: i.quantity + Math.max(1, item.quantity || 1) }
-            : i
-        )
+        return prev.map((i) => (i.id === cartId ? { ...i, quantity: nextQty } : i))
       }
-      return [...prev, { ...item, selected: item.selected ?? true } as CartItem]
+      return [
+        ...prev,
+        {
+          ...item,
+          id: cartId,
+          product_id,
+          variant_id,
+          quantity: nextQty,
+          selected: item.selected ?? true,
+        } as CartItem,
+      ]
     })
+
+    if (blockedByMax) {
+      dispatchCartStockToast(cartMaxStockMessage("ID", item.name || "Produk", max))
+    }
+
+    return true
   }
 
   const setItemQty = (id: string, qty: number) => {
-    const next = Math.max(1, qty)
-    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, quantity: next } : i)))
+    setItems((prev) =>
+      prev.map((i) => {
+        if (i.id !== id) return i
+        const key = cartLineStockKey(i.product_id, i.variant_id)
+        const max = stockLimits[key]
+        const next =
+          max !== undefined ? clampQuantityToStock(qty, max) : Math.max(1, Math.floor(qty) || 1)
+        if (max !== undefined && qty > max) {
+          dispatchCartStockToast(cartMaxStockMessage("ID", i.name, max))
+        }
+        return { ...i, quantity: next || 1 }
+      }),
+    )
   }
 
   const updateQty = (id: string, qty: number) => {
     if (qty < 1) return
     setItems((prev) =>
-      prev.map((i) =>
-        i.id === id ? { ...i, quantity: qty } : i
-      )
+      prev.map((i) => {
+        if (i.id !== id) return i
+        const key = cartLineStockKey(i.product_id, i.variant_id)
+        const max = stockLimits[key]
+        if (max === undefined) {
+          void refreshCartStock()
+          return { ...i, quantity: Math.max(1, qty) }
+        }
+        const next = clampQuantityToStock(qty, max)
+        if (qty > next) {
+          dispatchCartStockToast(cartMaxStockMessage("ID", i.name, max))
+        }
+        return { ...i, quantity: next || 1 }
+      }),
     )
   }
 
@@ -347,11 +518,27 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = () => {
     setItems([])
+    setStockLimits({})
   }
 
   return (
     <CartContext.Provider
-      value={{ items, addToCart, setItemQty, updateQty, toggleItem, toggleAll, setAllSelected, removeItem, removeSelected, clearCart }}
+      value={{
+        items,
+        stockLimits,
+        stockSyncing,
+        refreshCartStock,
+        getMaxQty,
+        addToCart,
+        setItemQty,
+        updateQty,
+        toggleItem,
+        toggleAll,
+        setAllSelected,
+        removeItem,
+        removeSelected,
+        clearCart,
+      }}
     >
       {children}
     </CartContext.Provider>

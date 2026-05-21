@@ -1,8 +1,17 @@
 import PocketBase from "pocketbase"
 
+function resolvePocketBaseUrl(): string {
+  const raw =
+    process.env.PB_URL_SERVER?.trim() ||
+    process.env.POCKETBASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_POCKETBASE_URL?.trim() ||
+    ""
+  if (raw) return raw.replace(/\/$/, "")
+  return "http://127.0.0.1:8090"
+}
+
 /** URL PocketBase untuk route API server (sama dengan client). */
-export const PB_URL_SERVER =
-  process.env.NEXT_PUBLIC_POCKETBASE_URL || process.env.POCKETBASE_URL || "http://127.0.0.1:8090"
+export const PB_URL_SERVER = resolvePocketBaseUrl()
 
 const PB_ADMIN_EMAIL = process.env.POCKETBASE_ADMIN_EMAIL || ""
 const PB_ADMIN_PASSWORD = process.env.POCKETBASE_ADMIN_PASSWORD || ""

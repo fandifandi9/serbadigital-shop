@@ -110,7 +110,7 @@ export default function ProfileWishlistPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            addToCart({
+                            void addToCart({
                               id: p.id,
                               product_id: p.id,
                               name: p.name_id || p.name_en || "Produk",

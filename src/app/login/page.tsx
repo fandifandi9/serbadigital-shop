@@ -23,12 +23,9 @@ function LoginRedirectContent() {
       setAuthReturnTo(next)
     }
 
-    const dest = next && isSafeInternalPath(next) ? next : "/"
-    router.replace(dest)
-    queueMicrotask(() => setShowLogin(true))
-    const t = window.setTimeout(() => setShowLogin(true), 120)
-    return () => window.clearTimeout(t)
-  }, [router, searchParams, setShowLogin])
+    // Jangan replace ke `next` sebelum login — itu memicu loop checkout ↔ login (kedip).
+    setShowLogin(true)
+  }, [searchParams, setShowLogin])
 
   useEffect(() => {
     if (!ready || !storefrontUser) return

@@ -27,8 +27,7 @@ import {
   type ChatProductContextPayload,
 } from "@/lib/chatProductContext"
 import { escapePbString } from "@/lib/categories"
-import { pbFile } from "@/lib/pbImage"
-import { pb, pocketBaseAuthorizationHeader } from "@/lib/pocketbase"
+import { pb, pbFile, pocketBaseAuthorizationHeader } from "@/lib/pocketbase"
 import type { AccountNotification } from "@/lib/notifications"
 import {
   ACCOUNT_NOTIFICATIONS_CHANGED_EVENT,
@@ -38,7 +37,7 @@ import {
 import { usePathname, useRouter } from "next/navigation"
 import Link from "next/link"
 import BrandMark from "@/components/brand/BrandMark"
-import { signOutToHome } from "@/lib/authNavigation"
+import { AUTH_LOGOUT_EVENT, signOutToHome } from "@/lib/authNavigation"
 
 const chatOpeningMessage = (l: string) =>
   l === "EN"
@@ -214,6 +213,18 @@ export default function Navbar() {
       prevAuthUserIdRef.current = current
     }
   }, [user?.id])
+
+  useEffect(() => {
+    const onLogout = () => {
+      lastScrolledRef.current = false
+      setScrolled(false)
+      setOpenUser(false)
+      setMobileNavOpen(false)
+      setChatOpen(false)
+    }
+    window.addEventListener(AUTH_LOGOUT_EVENT, onLogout)
+    return () => window.removeEventListener(AUTH_LOGOUT_EVENT, onLogout)
+  }, [])
 
   // ================= SCROLL EFFECT =================
   useEffect(() => {
@@ -810,11 +821,7 @@ export default function Navbar() {
             : "border-b border-gray-200/50 bg-white/90 shadow-[0_1px_0_rgba(0,0,0,0.04)] backdrop-blur-md"
         }`}
       >
-        <div
-          className={`mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-[padding] duration-500 ease-out sm:px-6 ${
-            scrolled ? "py-3" : "py-4"
-          }`}
-        >
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
 
           {/* ================= LOGO ================= */}
           <div className="flex min-w-0 items-center gap-2">
@@ -935,8 +942,8 @@ export default function Navbar() {
                   <img
                     src={
                       user.avatar
-                        ? `http://127.0.0.1:8090/api/files/users/${user.id}/${user.avatar}`
-                        : `https://ui-avatars.com/api/?name=${user.name}`
+                        ? pbFile("users", user.id, user.avatar)
+                        : `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || "User")}`
                     }
                     className="w-8 h-8 rounded-full"
                     alt={user.name || "User"}
@@ -979,6 +986,8 @@ export default function Navbar() {
                     type="button"
                     onClick={() => {
                       setOpenUser(false)
+                      setMobileNavOpen(false)
+                      setChatOpen(false)
                       signOutToHome(router, setUser)
                     }}
                     className="block w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"

@@ -1,5 +1,4 @@
 export const PWA_DISMISS_KEY = "serbadigital_pwa_install_dismissed"
-const DISMISS_DAYS = 7
 
 export function isPwaStandalone(): boolean {
   if (typeof window === "undefined") return false
@@ -12,11 +11,7 @@ export function isPwaStandalone(): boolean {
 export function isPwaInstallDismissed(): boolean {
   if (typeof window === "undefined") return true
   try {
-    const raw = localStorage.getItem(PWA_DISMISS_KEY)
-    if (!raw) return false
-    const ts = Number(raw)
-    if (!Number.isFinite(ts)) return false
-    return Date.now() - ts < DISMISS_DAYS * 24 * 60 * 60 * 1000
+    return sessionStorage.getItem(PWA_DISMISS_KEY) === "1"
   } catch {
     return false
   }
@@ -24,7 +19,7 @@ export function isPwaInstallDismissed(): boolean {
 
 export function dismissPwaInstallPrompt(): void {
   try {
-    localStorage.setItem(PWA_DISMISS_KEY, String(Date.now()))
+    sessionStorage.setItem(PWA_DISMISS_KEY, "1")
   } catch {
     /* ignore */
   }

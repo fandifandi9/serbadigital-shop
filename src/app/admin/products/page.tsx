@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { pb } from "@/lib/pocketbase"
 import { pbFile } from "@/lib/pbImage"
 import {
@@ -11,15 +11,57 @@ import {
 } from "@/lib/productAvailability"
 import { normalizeListingStatus } from "@/lib/productSpecs"
 import Link from "next/link"
-import { ChevronRight, Loader2, PencilLine, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react"
+import { Check, ChevronRight, Loader2, PencilLine, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react"
+
+type ProductVariantRow = {
+  id: string
+  product_id?: string
+  name?: string
+  value?: string
+  stock?: number
+  price_varian?: number
+}
+
+type AdminProductRow = {
+  id: string
+  name_id?: string
+  name_en?: string
+  sku?: string
+  price?: number
+  compare_price?: number
+  stock?: number
+  image?: string[]
+  is_active?: boolean
+  listing_status?: string
+  preorder_eta_id?: string
+  preorder_eta_en?: string
+  total_stock: number
+  display_price: number
+  has_variant_summary: boolean
+  variant_count: number
+  variants: ProductVariantRow[]
+}
+
+function variantLabel(v: ProductVariantRow): string {
+  const name = String(v.name || "").trim()
+  const value = String(v.value || "").trim()
+  if (name && value) return `${name}: ${value}`
+  return name || value || "Varian"
+}
 
 export default function AdminProducts() {
-  const [products, setProducts] = useState<any[]>([])
+  const [products, setProducts] = useState<AdminProductRow[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [activeTab, setActiveTab] = useState<"all" | "active" | "inactive" | "preorder">("all")
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [editingStockProductId, setEditingStockProductId] = useState<string | null>(null)
+  const [stockDraft, setStockDraft] = useState("")
+  const [variantPanelProductId, setVariantPanelProductId] = useState<string | null>(null)
+  const [variantStockDrafts, setVariantStockDrafts] = useState<Record<string, string>>({})
+  const [savingStockProductId, setSavingStockProductId] = useState<string | null>(null)
+  const stockInputRef = useRef<HTMLInputElement>(null)
 
   const fetchProducts = async () => {
     try {
@@ -27,9 +69,17 @@ export default function AdminProducts() {
       const res = await pb.collection("products").getFullList<any>({
         sort: "-created",
       })
-      const variants = await pb.collection("product_variants").getFullList<{ product_id?: string; stock?: number; price_varian?: number }>({
+      const variants = await pb.collection("product_variants").getFullList<ProductVariantRow>({
         filter: "is_active = true",
+        sort: "sort_order,created",
       })
+      const variantsByProduct = (variants || []).reduce<Record<string, ProductVariantRow[]>>((acc, item) => {
+        const key = (item.product_id || "").trim()
+        if (!key) return acc
+        if (!acc[key]) acc[key] = []
+        acc[key].push(item)
+        return acc
+      }, {})
       const stockByProduct = (variants || []).reduce<Record<string, number>>((acc, item) => {
         const key = (item.product_id || "").trim()
         if (!key) return acc
@@ -56,6 +106,7 @@ export default function AdminProducts() {
           display_price: minPriceByProduct[item.id] || Math.max(0, Number(item.price) || 0),
           has_variant_summary: (variantCountByProduct[item.id] || 0) > 0,
           variant_count: variantCountByProduct[item.id] || 0,
+          variants: variantsByProduct[item.id] || [],
         }))
       )
     } finally {
@@ -66,6 +117,85 @@ export default function AdminProducts() {
   useEffect(() => {
     fetchProducts()
   }, [])
+
+  useEffect(() => {
+    if (editingStockProductId) stockInputRef.current?.focus()
+  }, [editingStockProductId])
+
+  const patchProductStock = (productId: string, totalStock: number, variants?: ProductVariantRow[]) => {
+    setProducts((prev) =>
+      prev.map((product) =>
+        product.id === productId
+          ? {
+              ...product,
+              stock: totalStock,
+              total_stock: totalStock,
+              variants: variants ?? product.variants,
+            }
+          : product,
+      ),
+    )
+  }
+
+  const startSimpleStockEdit = (item: AdminProductRow) => {
+    setVariantPanelProductId(null)
+    setEditingStockProductId(item.id)
+    setStockDraft(String(Number(item.total_stock) || 0))
+  }
+
+  const cancelStockEdit = () => {
+    setEditingStockProductId(null)
+    setStockDraft("")
+    setVariantPanelProductId(null)
+    setVariantStockDrafts({})
+  }
+
+  const saveSimpleStock = async (item: AdminProductRow) => {
+    const nextStock = Math.max(0, Math.floor(Number(stockDraft) || 0))
+    if (!Number.isFinite(nextStock)) return alert("Stok tidak valid")
+    try {
+      setSavingStockProductId(item.id)
+      await pb.collection("products").update(item.id, { stock: nextStock })
+      patchProductStock(item.id, nextStock)
+      cancelStockEdit()
+    } catch (err) {
+      console.error("UPDATE STOCK ERROR:", err)
+      alert("Gagal menyimpan stok")
+    } finally {
+      setSavingStockProductId(null)
+    }
+  }
+
+  const openVariantStockPanel = (item: AdminProductRow) => {
+    setEditingStockProductId(null)
+    setVariantPanelProductId((prev) => (prev === item.id ? null : item.id))
+    const drafts: Record<string, string> = {}
+    for (const v of item.variants) drafts[v.id] = String(Math.max(0, Number(v.stock) || 0))
+    setVariantStockDrafts(drafts)
+  }
+
+  const saveVariantStocks = async (item: AdminProductRow) => {
+    try {
+      setSavingStockProductId(item.id)
+      const updatedVariants = item.variants.map((v) => ({
+        ...v,
+        stock: Math.max(0, Math.floor(Number(variantStockDrafts[v.id]) || 0)),
+      }))
+      await Promise.all(
+        updatedVariants.map((v) => pb.collection("product_variants").update(v.id, { stock: v.stock })),
+      )
+      const totalStock = updatedVariants.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0)
+      await pb.collection("products").update(item.id, { stock: totalStock })
+      patchProductStock(item.id, totalStock, updatedVariants)
+      setVariantPanelProductId(null)
+      setVariantStockDrafts({})
+    } catch (err) {
+      console.error("UPDATE VARIANT STOCK ERROR:", err)
+      alert("Gagal menyimpan stok varian")
+    } finally {
+      setSavingStockProductId(null)
+    }
+  }
 
   const handleDelete = async (id: string) => {
     if (!confirm("Hapus produk ini?")) return
@@ -197,10 +327,10 @@ export default function AdminProducts() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="hidden grid-cols-[2fr_1fr_0.7fr_1fr] border-b border-slate-200 bg-slate-50 px-6 py-3 text-sm font-medium text-slate-500 lg:grid">
+          <div className="hidden grid-cols-[2fr_1fr_0.9fr_1fr] border-b border-slate-200 bg-slate-50 px-6 py-3 text-sm font-medium text-slate-500 lg:grid">
             <div>Informasi Produk</div>
             <div>Harga</div>
-            <div>Ketersediaan</div>
+            <div>Stok & Ketersediaan</div>
             <div>Status</div>
           </div>
 
@@ -220,11 +350,15 @@ export default function AdminProducts() {
               item.image && item.image.length > 0
                 ? pbFile("products", item.id, item.image[0])
                 : null
+            const totalStock = Number(item.total_stock) || 0
+            const isSavingStock = savingStockProductId === item.id
+            const isEditingSimpleStock = editingStockProductId === item.id && !item.has_variant_summary
+            const isVariantPanelOpen = variantPanelProductId === item.id
 
             return (
               <div
                 key={item.id}
-                className="grid gap-4 border-b border-slate-100 px-4 py-4 transition hover:bg-slate-50 lg:grid-cols-[2fr_1fr_0.7fr_1fr] lg:items-center lg:px-6"
+                className="grid gap-4 border-b border-slate-100 px-4 py-4 transition hover:bg-slate-50 lg:grid-cols-[2fr_1fr_0.9fr_1fr] lg:items-start lg:px-6"
               >
                 <div className="flex gap-4 items-center">
                   <input type="checkbox" className="w-4 h-4" />
@@ -251,7 +385,7 @@ export default function AdminProducts() {
                         </span>
                       ) : normalizeListingStatus(item.listing_status) === "active" ? (
                         <span className="inline-flex rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-100">
-                          Stok
+                          Stok {totalStock}
                         </span>
                       ) : null}
                     </div>
@@ -260,9 +394,13 @@ export default function AdminProducts() {
                       <p className="text-xs text-slate-400">SKU: {item.sku || "-"}</p>
                     )}
                     {item.has_variant_summary && (
-                      <button className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900">
-                        Ringkasan varian ({item.variant_count})
-                        <ChevronRight size={14} />
+                      <button
+                        type="button"
+                        onClick={() => openVariantStockPanel(item)}
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                      >
+                        {item.variant_count} varian · stok total {totalStock}
+                        <ChevronRight size={14} className={isVariantPanelOpen ? "rotate-90 transition" : "transition"} />
                       </button>
                     )}
                   </div>
@@ -285,28 +423,135 @@ export default function AdminProducts() {
                   )}
                 </div>
 
-                <div>
+                <div className="space-y-2">
                   {(() => {
-                    const av = adminProductAvailability(item.listing_status, Number(item.total_stock) || 0)
+                    const av = adminProductAvailability(item.listing_status, totalStock)
                     const eta = String(item.preorder_eta_id || item.preorder_eta_en || "").trim()
                     return (
-                      <div className="space-y-1">
+                      <>
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${availabilityBadgeClass(av)}`}
                         >
                           {availabilityLabel(av, "ID")}
                         </span>
                         {av === "preorder" && eta ? (
-                          <p className="max-w-[160px] text-[11px] leading-snug text-amber-800">{eta}</p>
+                          <p className="max-w-[180px] text-[11px] leading-snug text-amber-800">{eta}</p>
                         ) : null}
-                        {av === "preorder" ? (
-                          <p className="text-[10px] text-slate-400">
-                            Stok internal: {Number(item.total_stock) || 0}
-                          </p>
-                        ) : null}
-                      </div>
+                      </>
                     )
                   })()}
+
+                  {!item.has_variant_summary ? (
+                    isEditingSimpleStock ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={stockInputRef}
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={stockDraft}
+                          onChange={(e) => setStockDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveSimpleStock(item)
+                            if (e.key === "Escape") cancelStockEdit()
+                          }}
+                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm font-semibold text-slate-900 outline-none focus:border-slate-500"
+                          disabled={isSavingStock}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void saveSimpleStock(item)}
+                          disabled={isSavingStock}
+                          className="inline-flex size-7 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+                          title="Simpan stok"
+                        >
+                          {isSavingStock ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelStockEdit}
+                          disabled={isSavingStock}
+                          className="inline-flex size-7 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
+                          title="Batal"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startSimpleStockEdit(item)}
+                        className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left hover:border-slate-300 hover:bg-slate-50"
+                        title="Klik untuk edit stok"
+                      >
+                        <span className="text-xs text-slate-500">Stok</span>
+                        <span className="text-sm font-bold text-slate-900">{totalStock}</span>
+                        <PencilLine size={12} className="text-slate-400 group-hover:text-slate-600" />
+                      </button>
+                    )
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-500">Total stok</span>
+                        <span className="text-sm font-bold text-slate-900">{totalStock}</span>
+                        <button
+                          type="button"
+                          onClick={() => openVariantStockPanel(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          <PencilLine size={11} />
+                          Edit stok
+                        </button>
+                      </div>
+
+                      {isVariantPanelOpen ? (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5">
+                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Stok per varian
+                          </p>
+                          <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+                            {item.variants.map((variant) => (
+                              <div key={variant.id} className="flex items-center gap-2">
+                                <span className="min-w-0 flex-1 truncate text-xs text-slate-700" title={variantLabel(variant)}>
+                                  {variantLabel(variant)}
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  value={variantStockDrafts[variant.id] ?? "0"}
+                                  onChange={(e) =>
+                                    setVariantStockDrafts((prev) => ({ ...prev, [variant.id]: e.target.value }))
+                                  }
+                                  className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-900 outline-none focus:border-slate-500"
+                                  disabled={isSavingStock}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          <div className="mt-2 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void saveVariantStocks(item)}
+                              disabled={isSavingStock}
+                              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                            >
+                              {isSavingStock ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                              Simpan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelStockEdit}
+                              disabled={isSavingStock}
+                              className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-600 hover:bg-white disabled:opacity-60"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 lg:gap-3">

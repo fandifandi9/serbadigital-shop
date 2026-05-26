@@ -8,6 +8,7 @@ import {
   BRAND_SHORT,
   siteUrl,
 } from "@/lib/siteBrand"
+import { organizationJsonLd, websiteSearchJsonLd } from "@/lib/seoJsonLd"
 import "./globals.css"
 
 const inter = Inter({
@@ -71,6 +72,16 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" className={`${inter.variable} ${manrope.variable}`}>
+      <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd()) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSearchJsonLd()) }}
+        />
+      </head>
       <body className="bg-white text-black antialiased">
         <ClientRootLayout>{children}</ClientRootLayout>
       </body>

@@ -7,3 +7,11 @@ export function adminApiHeaders(extra?: HeadersInit): HeadersInit {
     ...extra,
   }
 }
+
+/** Fetch ke API admin dengan token PocketBase admin. */
+export async function adminFetch(input: string, init?: RequestInit): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    headers: adminApiHeaders(init?.headers),
+  })
+}

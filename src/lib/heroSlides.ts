@@ -34,29 +34,8 @@ export type HeroDisplaySlide = {
 
 const HERO_IMG = "?auto=format&fit=crop&w=1920&q=88"
 
-/** Fallback jika belum ada slide aktif di PocketBase. */
-export const FALLBACK_HERO_SLIDES: HeroDisplaySlide[] = [
-  {
-    id: "fallback-camera",
-    src: `https://images.unsplash.com/photo-1516035069371-29a1b244cc32${HERO_IMG}`,
-    altId: "Kamera digital & fotografi",
-    altEn: "Digital cameras & photography",
-    titleId: "",
-    titleEn: "",
-    linkUrl: "",
-    objectPosition: "50% 42%",
-  },
-  {
-    id: "fallback-drone",
-    src: `https://images.unsplash.com/photo-1743357017900-452e072b378b${HERO_IMG}`,
-    altId: "Drone & aerial gear",
-    altEn: "Drones & aerial gear",
-    titleId: "",
-    titleEn: "",
-    linkUrl: "",
-    objectPosition: "50% 45%",
-  },
-]
+/** Kosong — hero hanya tampil jika ada slide aktif dari PocketBase. */
+export const FALLBACK_HERO_SLIDES: HeroDisplaySlide[] = []
 
 export function heroSlideImageUrl(record: Pick<HeroSlideRecord, "id" | "image">): string {
   const file = String(record.image || "").trim()
@@ -66,7 +45,7 @@ export function heroSlideImageUrl(record: Pick<HeroSlideRecord, "id" | "image">)
 
 export function normalizeObjectPosition(raw?: string): string {
   const v = String(raw || "").trim()
-  if (!v) return "50% 50%"
+  if (!v) return "50% 38%"
   return v
 }
 

@@ -20,7 +20,7 @@ function isIosSafari(): boolean {
 
 function isIosHintDismissed(): boolean {
   try {
-    return Boolean(localStorage.getItem(IOS_DISMISS_KEY))
+    return sessionStorage.getItem(IOS_DISMISS_KEY) === "1"
   } catch {
     return false
   }
@@ -28,7 +28,7 @@ function isIosHintDismissed(): boolean {
 
 function dismissIosHint(): void {
   try {
-    localStorage.setItem(IOS_DISMISS_KEY, "1")
+    sessionStorage.setItem(IOS_DISMISS_KEY, "1")
   } catch {
     /* ignore */
   }
@@ -48,19 +48,24 @@ export default function PwaInstallPrompt() {
   useEffect(() => {
     if (hiddenRoute || isPwaStandalone() || isPwaInstallDismissed()) return
 
+    let savedEvent: BeforeInstallPromptEvent | null = null
+
     const onBip = (e: Event) => {
       e.preventDefault()
-      setDeferred(e as BeforeInstallPromptEvent)
-      setVisible(true)
+      savedEvent = e as BeforeInstallPromptEvent
     }
 
     window.addEventListener("beforeinstallprompt", onBip)
 
     const t = window.setTimeout(() => {
-      if (isIosSafari() && !isIosHintDismissed() && !isPwaStandalone()) {
+      if (isPwaInstallDismissed()) return
+      if (savedEvent) {
+        setDeferred(savedEvent)
+        setVisible(true)
+      } else if (isIosSafari() && !isIosHintDismissed() && !isPwaStandalone()) {
         setShowIosHint(true)
       }
-    }, 2500)
+    }, 5000)
 
     return () => {
       window.removeEventListener("beforeinstallprompt", onBip)

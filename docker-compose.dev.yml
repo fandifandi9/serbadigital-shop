@@ -1,0 +1,113 @@
+# Stack development Serbadigital — jalankan di Ubuntu WSL (Docker Engine native)
+#
+# Semua service:
+#   docker compose -f docker-compose.dev.yml up -d
+#
+# Tanpa PostgreSQL (opsional):
+#   docker compose -f docker-compose.dev.yml up -d pocketbase redis evolution-api
+#
+# Hanya PocketBase:
+#   docker compose -f docker-compose.dev.yml up -d pocketbase
+#
+# Lihat: docs/WSL_DEVELOPMENT.md
+
+name: serbadigital-dev
+
+services:
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:latest
+    container_name: serbadigital-pocketbase
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - pocketbase_data:/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    container_name: serbadigital-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  evolution-postgres:
+    image: postgres:15-alpine
+    container_name: evolution-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: evolution_dev_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - evolution_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  evolution-api:
+    image: evoapicloud/evolution-api:v2.3.7
+    container_name: serbadigital-evolution-api
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - path: .env
+        required: false
+      - evolution.env.example
+    environment:
+      DATABASE_CONNECTION_URI: postgresql://evolution:evolution_dev_pass@evolution-postgres:5432/evolution?schema=public
+      CACHE_REDIS_URI: redis://redis:6379/0
+    depends_on:
+      evolution-postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  # Opsional — dev tambahan (bukan PocketBase / bukan Evolution)
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:16-alpine
+    container_name: serbadigital-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: serbadigital
+      POSTGRES_PASSWORD: serbadigital_dev
+      POSTGRES_DB: serbadigital
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serbadigital -d serbadigital"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pocketbase_data:
+  redis_data:
+  evolution_instances:
+  evolution_pg_data:
+  postgres_data:

@@ -35,19 +35,21 @@ export default function BrandMark({
       ? identity.storeName || BRAND_NAME
       : identity.storeShortName || BRAND_SHORT
   const textClass = inverted ? "text-white" : "text-gray-900"
-  const imgSrc = storeLogoSrc(identity)
+  const hasRealLogo = !!identity.logoUrl
 
   const inner = (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={imgSrc}
-        alt=""
-        width={s.box}
-        height={s.box}
-        className="shrink-0 rounded-lg object-contain"
-        aria-hidden
-      />
+      {hasRealLogo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={identity.logoUrl!}
+          alt=""
+          width={s.box}
+          height={s.box}
+          className="shrink-0 rounded-lg object-contain"
+          aria-hidden
+        />
+      ) : null}
       {showText ? (
         <span className={`truncate font-bold tracking-wide ${s.text} ${textClass}`}>{label}</span>
       ) : null}

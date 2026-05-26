@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
 import { Heart, MessageCircle, ShoppingCart, Star, X } from "lucide-react"
-import { openChatWidget, writeChatProductContext } from "@/lib/chatProductContext"
+import { openWhatsAppChat, askWhatsAppAboutProduct } from "@/lib/whatsappStorefront"
+import { productUrl } from "@/lib/productSlug"
 import { pbFile } from "@/lib/pbImage"
 import {
   availabilityBadgeClass,
@@ -242,13 +243,13 @@ export default function ProductCard({
 
   return (
     <div className={`group relative overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition hover:shadow-md ${isList ? "flex items-stretch gap-4 p-3" : "flex h-full flex-col"}`}>
-      <div className={`relative shrink-0 overflow-hidden bg-gray-100 ${isList ? "h-[100px] w-[100px] rounded-xl" : "aspect-[4/3] w-full"}`}>
-        <Link href={`/products/${product.id}`} className="block h-full w-full">
+      <div className={`relative shrink-0 overflow-hidden bg-gray-100 ${isList ? "h-[100px] w-[100px] rounded-xl" : "aspect-square w-full"}`}>
+        <Link href={{productUrl(product)}} className="block h-full w-full">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageUrl}
             alt={name || "Product"}
-            className="block h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
+            className="block h-full w-full object-contain object-center p-2 transition-transform duration-300 group-hover:scale-[1.02]"
           />
         </Link>
 
@@ -283,7 +284,7 @@ export default function ProductCard({
       <div className={`flex min-h-0 flex-col ${isList ? "min-w-0 flex-1 py-1 pr-1" : "flex-1 p-4"}`}>
         <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-gray-400">{categoryLine}</p>
 
-        <Link href={`/products/${product.id}`} className="mt-1 block">
+        <Link href={{productUrl(product)}} className="mt-1 block">
           <h3
             className={`line-clamp-2 font-semibold leading-snug text-gray-900 group-hover:underline ${
               isList ? "text-sm" : "min-h-[2.75rem] text-sm"
@@ -420,18 +421,20 @@ export default function ProductCard({
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            writeChatProductContext({
-              product_id: product.id,
-              product_name: name || (lang === "EN" ? "Product" : "Produk"),
-              product_link: `/products/${product.id}`,
-              product_image_url: imageUrl,
-              product_price: price,
-            })
-            openChatWidget()
+            askWhatsAppAboutProduct(
+              {
+                product_id: product.id,
+                product_name: name || (lang === "EN" ? "Product" : "Produk"),
+                product_link: {productUrl(product)},
+                product_image_url: imageUrl,
+                product_price: price,
+              },
+              lang,
+            )
           }}
         >
           <MessageCircle className="h-4 w-4 shrink-0" />
-          {lang === "EN" ? "Ask about this product in chat" : "Tanya produk ini (chat)"}
+          {lang === "EN" ? "Ask via WhatsApp" : "Tanya via WhatsApp"}
         </button>
       </div>
 

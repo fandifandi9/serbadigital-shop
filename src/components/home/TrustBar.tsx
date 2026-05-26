@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { CreditCard, Headphones, ShieldCheck, Truck, X } from "lucide-react"
 import { useApp } from "@/context/AppContext"
-import { openChatWidget } from "@/lib/chatProductContext"
+import { openWhatsAppChat } from "@/lib/whatsappStorefront"
 
 const ITEMS = [
   { Icon: Truck, key: "ship" },
@@ -251,7 +251,7 @@ export default function TrustBar() {
                 <button
                   type="button"
                   onClick={() => {
-                    openChatWidget()
+                    void openWhatsAppChat({ lang })
                     close()
                   }}
                   className="inline-flex min-h-[42px] flex-1 items-center justify-center rounded-full bg-zinc-900 px-5 text-sm font-semibold text-white transition hover:bg-zinc-800 sm:flex-none"

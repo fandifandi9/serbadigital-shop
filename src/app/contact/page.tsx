@@ -2,23 +2,25 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useApp } from "@/context/AppContext"
-import { pb } from "@/lib/pocketbase"
-
-type StoreProfile = {
-  store_name?: string
-  store_address?: string
-  store_phone?: string
-  store_email?: string
-  social_instagram?: string
-  social_facebook?: string
-  social_tiktok?: string
-  social_youtube?: string
-  social_whatsapp?: string
-}
+import {
+  fetchPublicStoreProfile,
+  whatsAppLinkFromProfile,
+  type PublicStoreProfile,
+} from "@/lib/storeProfilePublic"
 
 export default function ContactPage() {
   const { lang } = useApp()
-  const [profile, setProfile] = useState<StoreProfile>({})
+  const [profile, setProfile] = useState<PublicStoreProfile>({
+    store_name: "SERBADIGITAL.ID",
+    store_address: "",
+    store_phone: "",
+    store_email: "",
+    social_instagram: "",
+    social_facebook: "",
+    social_tiktok: "",
+    social_youtube: "",
+    social_whatsapp: "",
+  })
   const [loading, setLoading] = useState(true)
   const [quickName, setQuickName] = useState("")
   const [quickMessage, setQuickMessage] = useState("")
@@ -26,11 +28,9 @@ export default function ContactPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const rows = await pb.collection("settings").getFullList({ sort: "-updated", perPage: 1 })
-        const s = rows?.[0] as StoreProfile | undefined
-        if (s) setProfile(s)
+        setProfile(await fetchPublicStoreProfile())
       } catch {
-        setProfile({})
+        // keep defaults
       } finally {
         setLoading(false)
       }
@@ -39,9 +39,7 @@ export default function ContactPage() {
   }, [])
 
   const storeName = profile.store_name?.trim() || "SERBADIGITAL.ID"
-  const waLink = profile.social_whatsapp
-    ? `https://wa.me/${String(profile.social_whatsapp).replace(/\D/g, "")}`
-    : ""
+  const waLink = whatsAppLinkFromProfile(profile)
 
   const socialLinks = useMemo(
     () =>

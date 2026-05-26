@@ -153,14 +153,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         const [rows, moduleCounts] = await Promise.all([
           pb.collection("product_discussions").getFullList({
             sort: "-updated,-created",
-            fields: "id,updated,created,admin_seen,admin_reply,status",
+            fields: "id,updated,created,admin_seen,admin_reply,status,user_id,user_name,guest_contact_method,guest_contact_value",
           }),
           countAllAdminModuleUnread(),
         ])
         const discussionCount = countAdminDiscussionUnread(rows || [])
         setModuleUnread({
           ...moduleCounts,
-          discussions: moduleCounts.discussions + discussionCount,
+          discussions: discussionCount,
         })
       } catch {
         setModuleUnread({ orders: 0, affiliate: 0, distributor: 0, discussions: 0 })
@@ -170,7 +170,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     const onSeen = () => void loadUnread()
     window.addEventListener(ADMIN_DISCUSSIONS_SEEN_EVENT, onSeen)
     window.addEventListener(ADMIN_ACTIVITY_CHANGED_EVENT, onSeen)
-    const timer = window.setInterval(() => void loadUnread(), 8000)
+    const timer = window.setInterval(() => void loadUnread(), 5000)
     return () => {
       window.removeEventListener(ADMIN_DISCUSSIONS_SEEN_EVENT, onSeen)
       window.removeEventListener(ADMIN_ACTIVITY_CHANGED_EVENT, onSeen)

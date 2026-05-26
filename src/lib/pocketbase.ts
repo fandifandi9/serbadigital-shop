@@ -4,7 +4,7 @@ export const PB_URL =
   process.env.NEXT_PUBLIC_POCKETBASE_URL ||
   (typeof window !== "undefined" && window.location.hostname === "localhost"
     ? "http://localhost:8090"
-    : "http://127.0.0.1:8090")
+    : "")
 
 export const pb = new PocketBase(PB_URL)
 

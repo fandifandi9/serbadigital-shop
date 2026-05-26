@@ -2,32 +2,28 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
-import { pb } from "@/lib/pocketbase"
 import { useApp } from "@/context/AppContext"
 import { useStoreIdentity } from "@/context/StoreIdentityContext"
-
-type StoreProfile = {
-  store_name?: string
-  store_address?: string
-  store_phone?: string
-  store_email?: string
-  social_instagram?: string
-  social_facebook?: string
-  social_tiktok?: string
-  social_youtube?: string
-  social_whatsapp?: string
-}
+import { fetchPublicStoreProfile, whatsAppLinkFromProfile, type PublicStoreProfile } from "@/lib/storeProfilePublic"
 
 export default function Footer() {
-  const [profile, setProfile] = useState<StoreProfile>({})
+  const [profile, setProfile] = useState<PublicStoreProfile>({
+    store_name: "",
+    store_address: "",
+    store_phone: "",
+    store_email: "",
+    social_instagram: "",
+    social_facebook: "",
+    social_tiktok: "",
+    social_youtube: "",
+    social_whatsapp: "",
+  })
   const { lang } = useApp()
 
   useEffect(() => {
     const load = async () => {
       try {
-        const rows = await pb.collection("settings").getFullList({ sort: "-updated", perPage: 1 })
-        const s = rows?.[0] as StoreProfile | undefined
-        if (s) setProfile(s)
+        setProfile(await fetchPublicStoreProfile())
       } catch {
         // use static fallback
       }
@@ -42,7 +38,7 @@ export default function Footer() {
         { label: "Facebook", href: profile.social_facebook },
         { label: "TikTok", href: profile.social_tiktok },
         { label: "YouTube", href: profile.social_youtube },
-        { label: "WhatsApp", href: profile.social_whatsapp ? `https://wa.me/${String(profile.social_whatsapp).replace(/\D/g, "")}` : "" },
+        { label: "WhatsApp", href: whatsAppLinkFromProfile(profile) },
       ].filter((item) => item.href),
     [profile]
   )

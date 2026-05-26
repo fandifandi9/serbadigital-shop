@@ -6,12 +6,20 @@ import { ArrowLeft, CornerUpLeft, Paperclip, Search } from "lucide-react"
 import { pb } from "@/lib/pocketbase"
 import {
   ADMIN_DISCUSSIONS_SEEN_EVENT,
+  discussionGroupKey,
   discussionThreadTimestamp as threadTimestamp,
   isDiscussionUnreadForAdmin,
+  markDiscussionGroupSeenLocally,
+  markDiscussionRowsSeenLocally,
   parseDiscussionTs as parseTs,
+  readDiscussionReadRowIds,
 } from "@/lib/adminDiscussionUnread"
-import { createUserNotification } from "@/lib/notifications"
+import { ADMIN_ACTIVITY_CHANGED_EVENT, ADMIN_ACTIVITY_COLLECTION } from "@/lib/adminActivity"
+import { adminFetch } from "@/lib/adminFetch"
 import { pbFile } from "@/lib/pbImage"
+import { resolveDiscussionWhatsAppPhone, discussionContactLabel, formatWhatsAppPhoneDisplay } from "@/lib/whatsappInbox"
+import { formatProductShareLines, productPublicUrl } from "@/lib/productShareLinks"
+import WhatsAppBridgePanel from "@/components/admin/WhatsAppBridgePanel"
 
 type Discussion = {
   id: string
@@ -48,6 +56,18 @@ type AccountGroup = {
 type TimelineEntry =
   | { kind: "user"; id: string; row: Discussion; at: number }
   | { kind: "admin"; id: string; row: Discussion; at: number }
+
+function accountDisplayName(threads: Discussion[], userId: string | null): string {
+  if (userId) {
+    return threads.find((t) => String(t.user_name || "").trim())?.user_name?.trim() || userId
+  }
+  const sorted = [...threads].sort((a, b) => threadTimestamp(b) - threadTimestamp(a))
+  return discussionContactLabel(sorted[0] || threads[0] || {})
+}
+
+function rowsSignature(rows: Discussion[]): string {
+  return rows.map((r) => `${r.id}:${r.updated || r.created}:${r.admin_reply || ""}:${r.admin_seen}`).join("|")
+}
 
 const CHAT_COLLECTION = "product_discussions"
 
@@ -99,6 +119,7 @@ const stripProductLinesFromText = (text: string): string => {
     if (/^link produk:/i.test(l)) return false
     if (/^https?:\/\/.*\/products\/[A-Za-z0-9_-]+/i.test(l)) return false
     if (/^\/products\/[A-Za-z0-9_-]+/i.test(l)) return false
+    if (/^Rp\s[\d.,]+$/i.test(l)) return false
     return true
   })
   return filtered.join("\n").trim()
@@ -135,6 +156,12 @@ function buildTimeline(threads: Discussion[]): TimelineEntry[] {
   return out
 }
 
+function applyLocalReadToRows(items: Discussion[]): Discussion[] {
+  const readIds = readDiscussionReadRowIds()
+  if (readIds.size === 0) return items
+  return items.map((r) => (readIds.has(r.id) ? { ...r, admin_seen: true } : r))
+}
+
 export default function AdminDiscussionsPage() {
   const [rows, setRows] = useState<Discussion[]>([])
   const [loading, setLoading] = useState(true)
@@ -142,7 +169,8 @@ export default function AdminDiscussionsPage() {
   const [savingId, setSavingId] = useState<string | null>(null)
   const [activeCollection, setActiveCollection] = useState(CHAT_COLLECTION)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  const [seenAtByRowId, setSeenAtByRowId] = useState<Record<string, number>>({})
+  const [seenTick, setSeenTick] = useState(0)
+  const bumpSeenLocal = useCallback(() => setSeenTick((t) => t + 1), [])
   const [mobileShowChat, setMobileShowChat] = useState(false)
   const [activeTab, setActiveTab] = useState<"all" | "guest_lead">("all")
 
@@ -155,65 +183,48 @@ export default function AdminDiscussionsPage() {
   >([])
   const [adminAttachLoading, setAdminAttachLoading] = useState(false)
   const [productCardMeta, setProductCardMeta] = useState<Record<string, ProductCardMeta>>({})
+  const productFetchAttemptedRef = useRef<Set<string>>(new Set())
+  const markGroupInFlightRef = useRef<string | null>(null)
+  const selectedGroupRef = useRef<AccountGroup | null>(null)
+  const markGroupSeenRef = useRef<(g: AccountGroup) => Promise<void>>(async () => {})
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const load = async () => {
-    setLoading(true)
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true)
     try {
-      let loaded = false
-      try {
-        const res = await pb.collection(CHAT_COLLECTION).getFullList<Discussion>({
-          sort: "-updated,-created",
-        })
-        setRows(res || [])
-        setActiveCollection(CHAT_COLLECTION)
-        loaded = true
-      } catch {
-        // fallback empty state
+      const res = await pb.collection(CHAT_COLLECTION).getFullList<Discussion>({
+        sort: "-updated,-created",
+      })
+      const next = applyLocalReadToRows(res || [])
+      setRows((prev) => (opts?.silent && rowsSignature(prev) === rowsSignature(next) ? prev : next))
+      setActiveCollection(CHAT_COLLECTION)
+      if (opts?.silent && selectedGroupRef.current) {
+        void markGroupSeenRef.current(selectedGroupRef.current)
       }
-      if (!loaded) {
-        setRows([])
-      }
+    } catch {
+      if (!opts?.silent) setRows([])
     } finally {
-      setLoading(false)
+      if (!opts?.silent) setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     void load()
-  }, [])
-
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    try {
-      const raw = window.localStorage.getItem("admin_discussion_seen_map_v1")
-      if (!raw) return
-      const parsed = JSON.parse(raw) as Record<string, number>
-      if (parsed && typeof parsed === "object") {
-        setSeenAtByRowId(parsed)
-      }
-    } catch {
-      // ignore
-    }
-  }, [])
-
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    try {
-      window.localStorage.setItem("admin_discussion_seen_map_v1", JSON.stringify(seenAtByRowId))
-    } catch {
-      // ignore
-    }
-  }, [seenAtByRowId])
+    const timer = window.setInterval(() => void load({ silent: true }), 8000)
+    return () => window.clearInterval(timer)
+  }, [load])
 
   const isUnreadRow = useCallback(
-    (row: Discussion): boolean => isDiscussionUnreadForAdmin(row, seenAtByRowId),
-    [seenAtByRowId]
+    (row: Discussion): boolean => {
+      void seenTick
+      return isDiscussionUnreadForAdmin(row)
+    },
+    [seenTick],
   )
 
   const grouped = useMemo(() => {
     const byUser = new Map<string, Discussion[]>()
-    const guests: Discussion[] = []
+    const byGuest = new Map<string, Discussion[]>()
 
     for (const row of rows) {
       const uid = String(row.user_id || "").trim()
@@ -221,7 +232,9 @@ export default function AdminDiscussionsPage() {
         if (!byUser.has(uid)) byUser.set(uid, [])
         byUser.get(uid)!.push(row)
       } else {
-        guests.push(row)
+        const gKey = discussionGroupKey(row)
+        if (!byGuest.has(gKey)) byGuest.set(gKey, [])
+        byGuest.get(gKey)!.push(row)
       }
     }
 
@@ -229,11 +242,9 @@ export default function AdminDiscussionsPage() {
 
     for (const [userId, threads] of byUser) {
       threads.sort((a, b) => threadTimestamp(b) - threadTimestamp(a))
-      const displayName =
-        threads.find((t) => String(t.user_name || "").trim())?.user_name?.trim() || userId
       out.push({
         key: `user:${userId}`,
-        displayName,
+        displayName: accountDisplayName(threads, userId),
         userId,
         isGuestBucket: false,
         threads,
@@ -242,16 +253,16 @@ export default function AdminDiscussionsPage() {
       })
     }
 
-    if (guests.length) {
-      guests.sort((a, b) => threadTimestamp(b) - threadTimestamp(a))
+    for (const [gKey, threads] of byGuest) {
+      threads.sort((a, b) => threadTimestamp(b) - threadTimestamp(a))
       out.push({
-        key: "guest:all",
-        displayName: `Tamu tanpa akun (${guests.length})`,
+        key: gKey,
+        displayName: accountDisplayName(threads, null),
         userId: null,
         isGuestBucket: true,
-        threads: guests,
-        latestActivity: Math.max(0, ...guests.map(threadTimestamp)),
-        unreadCount: guests.filter(isUnreadRow).length,
+        threads,
+        latestActivity: Math.max(0, ...threads.map(threadTimestamp)),
+        unreadCount: threads.filter(isUnreadRow).length,
       })
     }
 
@@ -283,7 +294,11 @@ export default function AdminDiscussionsPage() {
       setSelectedKey(null)
       return
     }
-    if (selectedKey !== null && !filteredGroups.some((g) => g.key === selectedKey)) {
+    if (selectedKey === null) {
+      setSelectedKey(filteredGroups[0]?.key ?? null)
+      return
+    }
+    if (!filteredGroups.some((g) => g.key === selectedKey)) {
       setSelectedKey(filteredGroups[0]?.key ?? null)
     }
   }, [filteredGroups, selectedKey])
@@ -301,6 +316,8 @@ export default function AdminDiscussionsPage() {
     () => filteredGroups.find((g) => g.key === selectedKey) ?? null,
     [filteredGroups, selectedKey]
   )
+
+  selectedGroupRef.current = selectedGroup
 
   const computedReplyTargetId = useMemo(
     () => defaultReplyThreadId(selectedGroup?.threads ?? []),
@@ -340,12 +357,16 @@ export default function AdminDiscussionsPage() {
 
   useEffect(() => {
     // fetch missing product meta for rendering cards (image, price, variant summary)
-    const missing = timelineProductIds.filter((id) => !productCardMeta[id])
+    const missing = timelineProductIds.filter(
+      (id) => !productFetchAttemptedRef.current.has(id),
+    )
     if (missing.length === 0) return
+    for (const id of missing) productFetchAttemptedRef.current.add(id)
+
     let cancelled = false
     void (async () => {
       const entries = await Promise.all(
-        missing.map(async (id): Promise<ProductCardMeta | null> => {
+        missing.map(async (id): Promise<ProductCardMeta> => {
           try {
             const product = await pb.collection("products").getOne<{
               id: string
@@ -386,23 +407,21 @@ export default function AdminDiscussionsPage() {
               variantSummary,
             }
           } catch {
-            return null
+            return { id, title: "Produk tidak ditemukan", variantSummary: "" }
           }
-        })
+        }),
       )
       if (cancelled) return
       setProductCardMeta((prev) => {
         const next = { ...prev }
-        for (const e of entries) {
-          if (e) next[e.id] = e
-        }
+        for (const e of entries) next[e.id] = e
         return next
       })
     })()
     return () => {
       cancelled = true
     }
-  }, [timelineProductIds, productCardMeta])
+  }, [timelineProductIds])
 
   useEffect(() => {
     // Jangan campur lampiran produk untuk thread balasan yang berbeda.
@@ -459,51 +478,72 @@ export default function AdminDiscussionsPage() {
     el.scrollTop = el.scrollHeight
   }, [selectedKey, timeline.length, rows.length])
 
-  const markGroupSeen = async (g: AccountGroup) => {
-    const targets = g.threads.filter(isUnreadRow)
-    if (targets.length === 0) return
+  const markGroupSeen = useCallback(async (g: AccountGroup) => {
+    if (markGroupInFlightRef.current === g.key) return
 
-    for (const t of targets) {
-      try {
-        await pb.collection(activeCollection).update(t.id, { admin_seen: true })
-      } catch {
-        /* schema tanpa admin_seen — abaikan */
-      }
-    }
+    markGroupInFlightRef.current = g.key
+    const activityTs = Math.max(Date.now(), ...g.threads.map(threadTimestamp))
+    const targets = g.threads.filter((t) => isDiscussionUnreadForAdmin(t))
+    const ids = targets.map((t) => t.id)
+    const idSet = new Set(ids)
 
-    let fresh: Discussion[] = []
     try {
-      fresh = await pb.collection(activeCollection).getFullList<Discussion>({
-        sort: "-updated,-created",
-      })
-      setRows(fresh || [])
-    } catch {
-      await load()
-      fresh = []
-    }
+      markDiscussionGroupSeenLocally(g.key, activityTs)
 
-    const seenAtNow = Date.now()
-    setSeenAtByRowId((prev) => {
-      const next = { ...prev }
-      for (const t of targets) {
-        const row = fresh.find((r) => r.id === t.id)
-        const ts = row ? threadTimestamp(row) : seenAtNow
-        next[t.id] = Math.max(prev[t.id] || 0, ts, seenAtNow)
+      if (ids.length > 0) {
+        markDiscussionRowsSeenLocally(ids, targets, activityTs)
+        setRows((prev) =>
+          prev.map((r) => (idSet.has(r.id) ? { ...r, admin_seen: true } : r)),
+        )
+
+        await Promise.all(
+          targets.map(async (t) => {
+            try {
+              await pb.collection(activeCollection).update(t.id, { admin_seen: true })
+            } catch {
+              /* schema tanpa admin_seen */
+            }
+          }),
+        )
+
+        try {
+          const refFilter = ids.map((id) => `ref_id = "${id.replace(/"/g, '\\"')}"`).join(" || ")
+          const activities = await pb.collection(ADMIN_ACTIVITY_COLLECTION).getFullList<{ id: string }>({
+            filter: `type = "discussion" && is_read = false && (${refFilter})`,
+            fields: "id",
+          })
+          await Promise.all(
+            (activities || []).map((a) =>
+              pb.collection(ADMIN_ACTIVITY_COLLECTION).update(a.id, { is_read: true }),
+            ),
+          )
+        } catch {
+          /* opsional */
+        }
       }
-      return next
-    })
 
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(ADMIN_DISCUSSIONS_SEEN_EVENT))
+      bumpSeenLocal()
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(ADMIN_DISCUSSIONS_SEEN_EVENT))
+        window.dispatchEvent(new CustomEvent(ADMIN_ACTIVITY_CHANGED_EVENT))
+      }
+    } finally {
+      markGroupInFlightRef.current = null
     }
-  }
+  }, [activeCollection, bumpSeenLocal])
+
+  markGroupSeenRef.current = markGroupSeen
+
+  useEffect(() => {
+    if (!selectedGroup) return
+    void markGroupSeen(selectedGroup)
+  }, [selectedGroup?.key, markGroupSeen])
 
   const selectGroup = (g: AccountGroup) => {
     setSelectedKey(g.key)
     setMobileShowChat(true)
-    if (g.unreadCount > 0) {
-      void markGroupSeen(g)
-    }
+    void markGroupSeen(g)
   }
 
   const pickAdminAttachProduct = (hit: {
@@ -536,7 +576,7 @@ export default function AdminDiscussionsPage() {
   const saveReply = async (row: Discussion) => {
     const text = (replyMap[row.id] || "").trim()
     const quoteLine = replyQuote.trim() ? `↪ Balas: "${replyQuote.trim()}"` : ""
-    const cardLines = replyCardDrafts.map((p) => `Link produk: /products/${p.id}`)
+    const cardLines = formatProductShareLines(replyCardDrafts)
     const finalText = [quoteLine, text, ...cardLines].filter(Boolean).join("\n").trim()
     if (!finalText) return alert("Balasan tidak boleh kosong")
     setSavingId(row.id)
@@ -553,25 +593,33 @@ export default function AdminDiscussionsPage() {
           status: "replied",
         })
       }
-      if (row.user_id) {
-        await createUserNotification({
-          user_id: row.user_id,
-          title: "Balasan chat dari admin",
-          message: text.length > 120 ? `${text.slice(0, 120)}...` : text,
-          type: "info",
-          link: "/profile/notifications",
+      const waPhone = resolveDiscussionWhatsAppPhone(row)
+      if (waPhone) {
+        const waRes = await adminFetch("/api/whatsapp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ discussionId: row.id, text: finalText, phone: waPhone }),
         })
+        if (!waRes.ok) {
+          const waJson = (await waRes.json().catch(() => ({}))) as { error?: string }
+          alert(
+            waJson.error ||
+              "Balasan tersimpan di dashboard, tetapi gagal dikirim ke WhatsApp. Cek koneksi QR bridge.",
+          )
+        }
+      } else {
+        alert(
+          "Balasan tersimpan. Nomor WhatsApp pelanggan tidak dikenali — pastikan pesan masuk lewat WA bridge atau isi kontak WA.",
+        )
       }
       setReplyMap((prev) => {
         const next = { ...prev }
         delete next[row.id]
         return next
       })
-      setSeenAtByRowId((prev) => {
-        const next = { ...prev }
-        next[row.id] = Math.max(Date.now(), threadTimestamp(row))
-        return next
-      })
+      markDiscussionRowsSeenLocally([row.id], [row])
+      markDiscussionGroupSeenLocally(discussionGroupKey(row))
+      bumpSeenLocal()
       setReplyCardDrafts([])
       setReplyQuote("")
       await load()
@@ -590,11 +638,12 @@ export default function AdminDiscussionsPage() {
 
   const setReplyFromBubble = (rowId: string, raw: string) => {
     const preview = (stripProductLinesFromText(raw || "") || raw || "-").replace(/\s+/g, " ").slice(0, 100)
-    setSeenAtByRowId((prev) => {
-      const next = { ...prev }
-      next[rowId] = Date.now()
-      return next
-    })
+    const row = rows.find((r) => r.id === rowId)
+    if (row) {
+      markDiscussionRowsSeenLocally([rowId], [row])
+      markDiscussionGroupSeenLocally(discussionGroupKey(row))
+      bumpSeenLocal()
+    }
     setReplyQuote(preview)
   }
 
@@ -604,25 +653,32 @@ export default function AdminDiscussionsPage() {
     return raw.length > 72 ? `${raw.slice(0, 72)}…` : raw || "—"
   }
 
+  const groupPhone = (g: AccountGroup) => {
+    const row = g.threads.find((t) => resolveDiscussionWhatsAppPhone(t))
+    return row ? formatWhatsAppPhoneDisplay(resolveDiscussionWhatsAppPhone(row)) : ""
+  }
+
+  const groupWaHref = (g: AccountGroup) => {
+    const row = g.threads.find((t) => contactHref(t))
+    return row ? contactHref(row) : ""
+  }
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Diskusi Produk</h1>
-        <p className="text-sm text-slate-500">
-          Tampilan mirip chat: satu alur pesan berurutan per akun. Pilih percakapan di kiri — balas satu kali di
-          bawah (pilih diskusi produk jika ada beberapa).
-        </p>
-        {!loading && rows.length > 0 ? (
-          <p className="mt-2 text-xs text-slate-600">
-            <span className="font-medium text-slate-800">{filteredGroups.length}</span> percakapan ·{" "}
-            {totalUnread > 0 ? (
-              <span className="font-semibold text-rose-700">{totalUnread} pesan baru untuk admin</span>
-            ) : (
-              <span>Tidak ada pesan baru</span>
-            )}
-          </p>
-        ) : null}
-        <div className="mt-3 inline-flex rounded-xl border border-slate-200 bg-white p-1">
+    <div className="-mx-4 flex h-[calc(100dvh-5rem)] flex-col overflow-hidden sm:-mx-6 lg:-mx-8">
+      <WhatsAppBridgePanel compactWhenConnected />
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-4">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">Diskusi & WhatsApp</h1>
+          {!loading && rows.length > 0 ? (
+            <p className="text-[11px] text-slate-500">
+              {filteredGroups.length} percakapan
+              {totalUnread > 0 ? (
+                <span className="font-semibold text-rose-700"> · {totalUnread} baru</span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
           <button
             type="button"
             onClick={() => setActiveTab("all")}
@@ -651,9 +707,9 @@ export default function AdminDiscussionsPage() {
           {activeTab === "guest_lead" ? "Belum ada lead tamu yang perlu follow-up." : "Belum ada diskusi masuk."}
         </div>
       ) : (
-        <div className="flex h-[calc(100vh-11rem)] min-h-[560px] max-h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-slate-200 bg-white md:flex-row">
           <aside
-            className={`flex max-h-[min(42vh,360px)] w-full shrink-0 flex-col border-slate-200 bg-slate-50/90 md:h-full md:max-h-none md:min-h-0 md:w-[300px] md:border-r ${mobileShowChat ? "hidden md:flex" : "flex"}`}
+            className={`flex w-full shrink-0 flex-col border-slate-200 bg-slate-50/90 md:h-full md:w-[280px] md:border-r ${mobileShowChat ? "hidden md:flex" : "flex max-h-[38vh] md:max-h-none"}`}
           >
             <div className="border-b border-slate-200/80 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Percakapan
@@ -683,6 +739,9 @@ export default function AdminDiscussionsPage() {
                           </span>
                         ) : null}
                       </div>
+                      {groupPhone(g) && !g.displayName.includes(groupPhone(g)) ? (
+                        <p className="truncate text-[10px] text-slate-400">{groupPhone(g)}</p>
+                      ) : null}
                       <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{listPreview(g)}</p>
                     </div>
                   </button>
@@ -720,17 +779,29 @@ export default function AdminDiscussionsPage() {
                     <div className="mt-0.5 flex flex-wrap gap-1">
                       {selectedGroup.isGuestBucket ? (
                         <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
-                          Tamu
+                          Tamu WA
                         </span>
+                      ) : null}
+                      {groupPhone(selectedGroup) ? (
+                        groupWaHref(selectedGroup) ? (
+                          <a
+                            href={groupWaHref(selectedGroup)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[10px] font-medium text-emerald-700 underline"
+                          >
+                            {groupPhone(selectedGroup)}
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-600">{groupPhone(selectedGroup)}</span>
+                        )
                       ) : null}
                       {!selectedGroup.isGuestBucket && anyNewCustomerInGroup(selectedGroup) ? (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                           Pengguna baru
                         </span>
                       ) : null}
-                      <span className="text-[10px] text-slate-500">
-                        {selectedGroup.threads.length} diskusi produk · urut seperti di aplikasi chatting
-                      </span>
+                      <span className="text-[10px] text-slate-500">{selectedGroup.threads.length} pesan</span>
                     </div>
                   </div>
                 </header>
@@ -762,6 +833,9 @@ export default function AdminDiscussionsPage() {
                                   unread ? "border-rose-200 bg-white ring-1 ring-rose-100" : "border-slate-200/80 bg-white"
                                 }`}
                               >
+                                <p className="mb-1 text-[10px] font-semibold text-emerald-800">
+                                  {discussionContactLabel(row)}
+                                </p>
                                 <div className="mb-1 flex justify-end">
                                   <button
                                     type="button"
@@ -926,37 +1000,8 @@ export default function AdminDiscussionsPage() {
                   </div>
                 </div>
 
-                <footer className="max-h-[42%] shrink-0 overflow-y-auto border-t border-slate-200/90 bg-[#f0f0f0] p-3">
-                  <div className="mx-auto max-w-3xl space-y-2">
-                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600 ring-1 ring-slate-100">
-                      Balasan diarahkan otomatis ke thread aktif terbaru pada percakapan ini.
-                    </div>
-
-                    {!replyTargetRow ? (
-                      <p className="text-xs text-rose-600">Pilih salah satu diskusi di atas untuk membalas.</p>
-                    ) : (replyTargetRow.needs_admin_followup || String(replyTargetRow.guest_contact_value || "").trim()) ? (
-                      <div className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-100">
-                        Lead tamu: balas langsung ke{" "}
-                        <strong>{String(replyTargetRow.guest_contact_method || "").toUpperCase() || "kontak"}</strong>{" "}
-                        ({replyTargetRow.guest_contact_value || "-"}).{" "}
-                        {contactHref(replyTargetRow) ? (
-                          <a
-                            href={contactHref(replyTargetRow)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-semibold underline-offset-2 hover:underline"
-                          >
-                            Buka kontak
-                          </a>
-                        ) : null}
-                      </div>
-                    ) : String(replyTargetRow.admin_reply || "").trim() ? (
-                      <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-100">
-                        Thread ini sudah punya balasan. Mengirim lagi akan <strong>mengganti</strong> teks balasan
-                        untuk diskusi tersebut.
-                      </p>
-                    ) : null}
-
+                <footer className="relative shrink-0 border-t border-slate-200/90 bg-[#f0f0f0] p-2">
+                  <div className="mx-auto max-w-3xl space-y-1.5">
                     {replyQuote ? (
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
                         <p className="line-clamp-1">Membalas: {replyQuote}</p>
@@ -969,6 +1014,43 @@ export default function AdminDiscussionsPage() {
                         </button>
                       </div>
                     ) : null}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={replyTargetId ? (replyMap[replyTargetId] ?? "") : ""}
+                        onChange={(e) =>
+                          replyTargetId
+                            ? setReplyMap((prev) => ({ ...prev, [replyTargetId]: e.target.value }))
+                            : undefined
+                        }
+                        disabled={!replyTargetId}
+                        placeholder="Tulis balasan seperti di aplikasi chatting…"
+                        className="min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-500 disabled:bg-slate-100"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault()
+                            if (replyTargetRow) void saveReply(replyTargetRow)
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAttachPanel((v) => !v)}
+                        disabled={!replyTargetId}
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+                        title="Lampirkan produk"
+                      >
+                        <Paperclip className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!replyTargetRow || savingId === replyTargetRow.id}
+                        onClick={() => replyTargetRow && void saveReply(replyTargetRow)}
+                        className="shrink-0 rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                      >
+                        {replyTargetRow && savingId === replyTargetRow.id ? "…" : "Kirim"}
+                      </button>
+                    </div>
 
                     {(showAttachPanel || replyCardDrafts.length > 0) ? (
                       <div className="rounded-lg border border-slate-200 bg-white p-2">
@@ -1064,42 +1146,6 @@ export default function AdminDiscussionsPage() {
                       </div>
                     ) : null}
 
-                    <div className="flex items-center gap-2">
-                      <input
-                        value={replyTargetId ? (replyMap[replyTargetId] ?? "") : ""}
-                        onChange={(e) =>
-                          replyTargetId
-                            ? setReplyMap((prev) => ({ ...prev, [replyTargetId]: e.target.value }))
-                            : undefined
-                        }
-                        disabled={!replyTargetId}
-                        placeholder="Tulis balasan seperti di aplikasi chatting…"
-                        className="min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-500 disabled:bg-slate-100"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault()
-                            if (replyTargetRow) void saveReply(replyTargetRow)
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAttachPanel((v) => !v)}
-                        disabled={!replyTargetId}
-                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-60"
-                        title="Lampirkan produk"
-                      >
-                        <Paperclip className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!replyTargetRow || savingId === replyTargetRow.id}
-                        onClick={() => replyTargetRow && void saveReply(replyTargetRow)}
-                        className="shrink-0 rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-                      >
-                        {replyTargetRow && savingId === replyTargetRow.id ? "…" : "Kirim"}
-                      </button>
-                    </div>
                   </div>
                 </footer>
               </>

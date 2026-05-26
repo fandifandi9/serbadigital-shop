@@ -713,20 +713,22 @@ export default function CheckoutClient() {
         return;
       }
 
-      const perUserLimit = Math.max(0, Number(v.per_user_limit) || 0);
-      if (perUserLimit > 0 && pb.authStore.model?.id) {
-        try {
-          const usedByUser = await pb.collection("orders").getFullList<{ id: string }>({
-            filter: `user_id = "${pb.authStore.model.id}" && (voucher_code = "${code}" || voucher_codes ~ "${code}")`,
-            fields: "id",
-          });
-          if ((usedByUser?.length || 0) >= perUserLimit) {
-            setVoucherMessage("Batas penggunaan voucher per akun sudah tercapai.");
-            return;
-          }
-        } catch {
-          // If order schema not ready, skip per-user historical strict check.
+      try {
+        const valHeaders: Record<string, string> = { "Content-Type": "application/json" }
+        const valAuth = pocketBaseAuthorizationHeader()
+        if (valAuth) valHeaders.Authorization = valAuth
+        const valRes = await fetch("/api/vouchers/validate", {
+          method: "POST",
+          headers: valHeaders,
+          body: JSON.stringify({ code }),
+        })
+        const valData = (await valRes.json().catch(() => ({}))) as { valid?: boolean; reason?: string }
+        if (valRes.ok && valData.valid === false) {
+          setVoucherMessage(valData.reason || "Voucher tidak valid.");
+          return;
         }
+      } catch {
+        // Non-blocking: if server validation fails, continue with client checks
       }
 
       const benefitScope = String(v.benefit_scope || "price").toLowerCase() === "shipping" ? "shipping" : "price";
@@ -818,13 +820,16 @@ export default function CheckoutClient() {
     };
   }, [searchParams]);
 
+  const submittingRef = useRef(false);
+
   const handleCheckout = async () => {
     if (!pb.authStore.model) {
       alert("User belum login");
       return;
     }
 
-    if (loading) return;
+    if (loading || submittingRef.current) return;
+    submittingRef.current = true;
 
     const error = validate();
     if (error) return alert(error);
@@ -980,6 +985,23 @@ export default function CheckoutClient() {
         name: item.name,
       }));
 
+      const incrementVoucherQuotas = async (orderId: string) => {
+        const ids = appliedVouchers.map((v) => v.id).filter(Boolean)
+        if (ids.length === 0) return
+        try {
+          const headers: Record<string, string> = { "Content-Type": "application/json" }
+          const auth = pocketBaseAuthorizationHeader()
+          if (auth) headers.Authorization = auth
+          await fetch("/api/vouchers/increment-quota", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ voucher_ids: ids, order_id: orderId }),
+          })
+        } catch (err) {
+          console.warn("Gagal increment quota voucher:", err)
+        }
+      }
+
       const createAndReserveOrder = async (payload: Record<string, unknown>) => {
         const order = await createOrderWithVoucherFallback(payload);
         try {
@@ -988,6 +1010,7 @@ export default function CheckoutClient() {
           await rollbackOrderAfterReserveFailure(order.id);
           throw reserveErr;
         }
+        await incrementVoucherQuotas(order.id);
         return order;
       };
 
@@ -1261,6 +1284,7 @@ export default function CheckoutClient() {
       alert(err instanceof Error ? err.message : "Gagal checkout");
     } finally {
       setLoading(false);
+      submittingRef.current = false;
     }
   };
 
@@ -1688,7 +1712,14 @@ export default function CheckoutClient() {
                     <p className="mt-1 text-xs text-gray-500">Tidak ada promo publik aktif.</p>
                   ) : (
                     <div className="mt-2 space-y-1.5">
-                      {publicVouchers.slice(0, 8).map((v) => {
+                      {publicVouchers.filter((v) => {
+                        const total = Math.max(0, Number(v.quota_total) || 0)
+                        const used = Math.max(0, Number(v.quota_used) || 0)
+                        if (total > 0 && used >= total) return false
+                        const ends = toMs(v.ends_at)
+                        if (ends && Date.now() > ends) return false
+                        return true
+                      }).slice(0, 8).map((v) => {
                         const starts = toMs(v.starts_at);
                         const ends = toMs(v.ends_at);
                         const now = Date.now();
@@ -1707,7 +1738,15 @@ export default function CheckoutClient() {
                                 {v.code || "-"} · {discountLabel} · {scopeLabel}
                               </p>
                               <p className="truncate text-[10px] text-gray-500">
-                                {scheduleLabel} · {minSubtotal > 0 ? `Min. belanja Rp ${minSubtotal.toLocaleString("id-ID")}` : "Tanpa minimal belanja"}
+                                {scheduleLabel}
+                                {(() => {
+                                  const qt = Math.max(0, Number(v.quota_total) || 0)
+                                  if (qt <= 0) return null
+                                  const qu = Math.max(0, Number(v.quota_used) || 0)
+                                  const rem = Math.max(0, qt - qu)
+                                  return <> · <span className={rem <= 3 ? "text-amber-600 font-semibold" : ""}>Sisa {rem}</span></>
+                                })()}
+                                {" · "}{minSubtotal > 0 ? `Min. belanja Rp ${minSubtotal.toLocaleString("id-ID")}` : "Tanpa minimal belanja"}
                               </p>
                             </div>
                             <button

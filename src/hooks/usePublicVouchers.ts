@@ -22,6 +22,7 @@ export function usePublicVouchers() {
         const list = await pb.collection("vouchers").getFullList<VoucherRecord>({
           sort: "-created",
           filter: "is_active = true",
+          fields: "id,code,title,description,is_active,is_public,starts_at,ends_at,quota_total,quota_used,per_user_limit,min_subtotal,benefit_scope,target_scope,target_product_ids,discount_type,discount_value,max_discount",
         })
         if (!cancelled) setRows(list || [])
       } catch {

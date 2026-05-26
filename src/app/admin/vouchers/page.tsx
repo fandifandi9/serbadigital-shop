@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { pb } from "@/lib/pocketbase"
 import { pbFile } from "@/lib/pbImage"
-import { CircleHelp } from "lucide-react"
+import { CircleHelp, Trash2, Power, X } from "lucide-react"
 
 type Voucher = {
   id: string
@@ -170,11 +170,67 @@ const formatDateDisplay = (value?: string) => {
   return dt ? dt.replace("T", " ") : "-"
 }
 
+function DateTimeInput({
+  value,
+  onChange,
+  label,
+  tooltip,
+  inputCls,
+}: {
+  value: string
+  onChange: (v: string) => void
+  label: string
+  tooltip?: string
+  inputCls: string
+}) {
+  const timeRef = useRef<HTMLInputElement>(null)
+  const datePart = value ? value.split("T")[0] || "" : ""
+  const timePart = value ? value.split("T")[1] || "" : ""
+
+  const merge = (d: string, t: string) => {
+    if (!d) return onChange("")
+    onChange(`${d}T${t || "00:00"}`)
+  }
+
+  return (
+    <div className="space-y-1">
+      <FieldLabel text={label} tooltip={tooltip} />
+      <div className="flex gap-1.5">
+        <input
+          type="date"
+          value={datePart}
+          onChange={(e) => merge(e.target.value, timePart)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); timeRef.current?.focus() } }}
+          className={`${inputCls} flex-1`}
+        />
+        <input
+          ref={timeRef}
+          type="time"
+          value={timePart}
+          onChange={(e) => merge(datePart, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault()
+              const next = (e.target as HTMLElement).closest(".space-y-1")?.parentElement?.nextElementSibling?.querySelector("input")
+              if (next instanceof HTMLInputElement) next.focus()
+            }
+          }}
+          className={`${inputCls} w-[7.5rem] shrink-0`}
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function AdminVouchersPage() {
+  const formRef = useRef<HTMLDivElement>(null)
   const [rows, setRows] = useState<Voucher[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState({ ...emptyForm })
   const [productQuery, setProductQuery] = useState("")
   const [productPool, setProductPool] = useState<ProductLite[]>([])
@@ -194,6 +250,15 @@ export default function AdminVouchersPage() {
     const map = new Map(productPool.map((p) => [p.id, p]))
     return selectedProductIds.map((id) => map.get(id)).filter(Boolean) as ProductLite[]
   }, [selectedProductIds, productPool])
+
+  useEffect(() => {
+    if (!modalOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !saving) resetForm() }
+    document.addEventListener("keydown", onKey)
+    document.body.style.overflow = "hidden"
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = "" }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalOpen, saving])
 
   const load = async () => {
     setLoading(true)
@@ -262,6 +327,16 @@ export default function AdminVouchersPage() {
     setProductQuery("")
     setProductHits([])
     setProductError("")
+    setModalOpen(false)
+  }
+
+  const openCreateModal = () => {
+    setEditingId(null)
+    setForm({ ...emptyForm })
+    setProductQuery("")
+    setProductHits([])
+    setProductError("")
+    setModalOpen(true)
   }
 
   const addTargetProduct = (id: string) => {
@@ -345,6 +420,7 @@ export default function AdminVouchersPage() {
           await pb.collection("vouchers").create(payloadFallback)
         }
       }
+      setModalOpen(false)
       resetForm()
       await load()
     } catch (err) {
@@ -361,388 +437,395 @@ export default function AdminVouchersPage() {
     return { total: rows.length, active, hidden }
   }, [rows])
 
+  const toggleActive = async (v: Voucher) => {
+    const next = !v.is_active
+    const label = next ? "mengaktifkan" : "menonaktifkan"
+    if (!confirm(`Yakin ingin ${label} voucher "${v.code}"?`)) return
+    setTogglingId(v.id)
+    try {
+      await pb.collection("vouchers").update(v.id, { is_active: next })
+      await load()
+    } catch (err) {
+      console.error("TOGGLE VOUCHER ERROR:", err)
+      alert(`Gagal ${label}: ${getPbErrorMessage(err)}`)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  const deleteVoucher = async (v: Voucher) => {
+    const used = Number(v.quota_used) || 0
+    const extra = used > 0 ? `\n\nVoucher ini sudah dipakai ${used}x. Data pemakaian akan hilang.` : ""
+    if (!confirm(`Hapus voucher "${v.code}"?${extra}\n\nAksi ini tidak bisa dibatalkan.`)) return
+    setDeletingId(v.id)
+    try {
+      await pb.collection("vouchers").delete(v.id)
+      if (editingId === v.id) resetForm()
+      await load()
+    } catch (err) {
+      console.error("DELETE VOUCHER ERROR:", err)
+      alert(`Gagal menghapus: ${getPbErrorMessage(err)}`)
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const inputCls = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/5"
+  const selectCls = `${inputCls} appearance-none`
+  const disabledCls = "disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+
+  const fillEditForm = (v: Voucher) => {
+    setEditingId(v.id)
+    setForm({
+      code: v.code || "",
+      title: v.title || "",
+      description: v.description || "",
+      is_active: Boolean(v.is_active),
+      is_public: Boolean(v.is_public),
+      starts_at: toLocalDateTimeInput(v.starts_at),
+      ends_at: toLocalDateTimeInput(v.ends_at),
+      quota_total: Number(v.quota_total) || 0,
+      per_user_limit: Number(v.per_user_limit) || 0,
+      min_subtotal: Number(v.min_subtotal) || 0,
+      discount_type: String(v.discount_type || "nominal"),
+      discount_value: Number(v.discount_value) || 0,
+      max_discount: Number(v.max_discount) || 0,
+      benefit_scope: String(v.benefit_scope || "price") === "shipping" ? "shipping" : "price",
+      target_scope: String(v.target_scope || "all") === "product" ? "product" : "all",
+      target_product_ids: String(v.target_product_ids || ""),
+    })
+    setModalOpen(true)
+  }
+
+  const quotaBar = (v: Voucher) => {
+    const total = Math.max(0, Number(v.quota_total) || 0)
+    const used = Math.max(0, Number(v.quota_used) || 0)
+    if (total <= 0) return null
+    const pct = Math.min(100, (used / total) * 100)
+    const tone = pct >= 100 ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"
+    return (
+      <div className="mt-1.5 flex items-center gap-2">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+          <div className={`h-full rounded-full transition-all ${tone}`} style={{ width: `${pct}%` }} />
+        </div>
+        <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">{used}/{total}</span>
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Voucher</h1>
-        <p className="text-sm text-slate-500">Kelola voucher publik dan hidden untuk checkout.</p>
-        <p className="mt-1 text-xs text-slate-600">
-          Total {stats.total} · Aktif {stats.active} · Hidden {stats.hidden}
-        </p>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Voucher</h1>
+          <p className="mt-0.5 text-sm text-slate-500">Kelola voucher untuk checkout pelanggan.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="flex gap-2 text-center">
+            <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5">
+              <p className="text-base font-bold text-slate-900">{stats.total}</p>
+              <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Total</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5">
+              <p className="text-base font-bold text-emerald-700">{stats.active}</p>
+              <p className="text-[9px] font-semibold uppercase tracking-wider text-emerald-600">Aktif</p>
+            </div>
+          </div>
+          <button type="button" onClick={openCreateModal} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800">
+            + Buat Voucher
+          </button>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="space-y-1">
-            <FieldLabel text="Kode Voucher" tooltip="Kode ini dipakai user saat checkout." />
-            <input
-              value={form.code}
-              onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
-              placeholder="Contoh: HEMAT10"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Judul Voucher" tooltip="Nama internal untuk memudahkan admin." />
-            <input
-              value={form.title}
-              onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-              placeholder="Contoh: Promo Mei Bersinar"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-          </div>
-          <div className="space-y-1 md:col-span-2">
-            <FieldLabel text="Deskripsi" tooltip="Akan membantu menjelaskan syarat voucher." />
-            <textarea
-              value={form.description}
-              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="Deskripsi singkat voucher"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-              rows={2}
-            />
-          </div>
+      {/* ========== MODAL FORM ========== */}
+      {modalOpen ? (
+        <div className="fixed inset-0 z-[9999] flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[5vh] backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget && !saving) resetForm() }}>
+          <div ref={formRef} className="relative w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            {/* Modal header */}
+            <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-2xl border-b border-slate-100 bg-white px-5 py-3.5">
+              <h2 className="text-base font-bold text-slate-900">
+                {editingId ? `Edit: ${form.code || "Voucher"}` : "Buat Voucher Baru"}
+              </h2>
+              <button type="button" onClick={resetForm} disabled={saving} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.is_active}
-              onChange={(e) => setForm((p) => ({ ...p, is_active: e.target.checked }))}
-            />
-            Aktif
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.is_public}
-              onChange={(e) => setForm((p) => ({ ...p, is_public: e.target.checked }))}
-            />
-            Publik (hapus centang = hidden)
-          </label>
-
-          <div className="space-y-1">
-            <FieldLabel text="Mulai Berlaku" tooltip="Kosongkan jika langsung aktif sekarang." />
-            <input
-              type="datetime-local"
-              value={form.starts_at}
-              onChange={(e) => setForm((p) => ({ ...p, starts_at: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Berakhir Pada" tooltip="Kosongkan jika tanpa tanggal kedaluwarsa." />
-            <input
-              type="datetime-local"
-              value={form.ends_at}
-              onChange={(e) => setForm((p) => ({ ...p, ends_at: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <FieldLabel text="Kuota Total" tooltip="Total berapa kali voucher bisa dipakai." />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={formatIdNumber(form.quota_total)}
-              onChange={(e) => setForm((p) => ({ ...p, quota_total: parseIdNumber(e.target.value) }))}
-              placeholder="0"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-            <p className="text-[11px] text-slate-500">Isi 0 jika tanpa batas.</p>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Limit per User" tooltip="Batas pemakaian voucher untuk satu akun." />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={formatIdNumber(form.per_user_limit)}
-              onChange={(e) => setForm((p) => ({ ...p, per_user_limit: parseIdNumber(e.target.value) }))}
-              placeholder="1"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-            <p className="text-[11px] text-slate-500">Isi 0 jika tanpa batas per akun.</p>
-          </div>
-
-          <div className="space-y-1">
-            <FieldLabel text="Minimal Belanja (Rp)" tooltip="Subtotal minimal agar voucher bisa dipakai." />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={formatIdNumber(form.min_subtotal)}
-              onChange={(e) => setForm((p) => ({ ...p, min_subtotal: parseIdNumber(e.target.value) }))}
-              disabled={isProductSpecificPriceVoucher}
-              placeholder="0"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-            />
-            <p className="text-[11px] text-slate-500">
-              {isProductSpecificPriceVoucher ? "Nonaktif untuk voucher produk tertentu." : "Isi 0 jika tanpa minimal transaksi."}
-            </p>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Benefit Voucher" tooltip="Pilih diskon untuk harga produk atau ongkir." />
-            <select
-              value={form.benefit_scope}
-              onChange={(e) =>
-                setForm((p) => ({
-                  ...p,
-                  benefit_scope: e.target.value === "shipping" ? "shipping" : "price",
-                  target_scope: e.target.value === "shipping" ? "all" : p.target_scope,
-                  target_product_ids: e.target.value === "shipping" ? "" : p.target_product_ids,
-                }))
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            >
-              <option value="price">Subsidi Harga</option>
-              <option value="shipping">Subsidi Ongkir</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Cakupan Produk" tooltip="Untuk subsidi harga: semua produk atau hanya produk tertentu." />
-            <select
-              value={form.target_scope}
-              onChange={(e) =>
-                setForm((p) => {
-                  const nextScope = e.target.value === "product" ? "product" : "all"
-                  if (nextScope === "product" && p.benefit_scope !== "shipping") {
-                    return { ...p, target_scope: "product", min_subtotal: 0, max_discount: 0 }
-                  }
-                  return { ...p, target_scope: nextScope }
-                })
-              }
-              disabled={form.benefit_scope === "shipping"}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100"
-            >
-              <option value="all">Semua Produk</option>
-              <option value="product">Produk Tertentu</option>
-            </select>
-          </div>
-          {form.benefit_scope !== "shipping" && form.target_scope === "product" ? (
-            <div className="space-y-1 md:col-span-2">
-              <FieldLabel text="Produk Target" tooltip="Cari produk lalu klik untuk menambahkan ke voucher." />
-              <input
-                value={productQuery}
-                onChange={(e) => setProductQuery(e.target.value)}
-                placeholder="Cari nama produk..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-              />
-              <div className="rounded-xl border border-slate-100 bg-slate-50 p-2">
-                {productError ? (
-                  <p className="text-xs text-rose-600">{productError}</p>
-                ) : productLoading ? (
-                  <p className="text-xs text-slate-500">Mencari produk...</p>
-                ) : productQuery.trim().length < 2 ? (
-                  <p className="text-xs text-slate-500">Ketik minimal 2 huruf untuk mencari produk.</p>
-                ) : productHits.length === 0 ? (
-                  <p className="text-xs text-slate-500">Produk tidak ditemukan.</p>
-                ) : (
+            {/* Modal body */}
+            <div className="max-h-[70vh] space-y-5 overflow-y-auto p-5">
+              {/* Section 1: Identitas */}
+              <fieldset className="space-y-3">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Identitas Voucher</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    {productHits.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => addTargetProduct(p.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:bg-slate-50"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="h-8 w-8 shrink-0 overflow-hidden rounded bg-slate-100">
-                            {productImageUrl(p) ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={productImageUrl(p)} alt="" className="h-full w-full object-cover" />
-                            ) : null}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-slate-700">{productLabel(p)}</p>
-                            <p className="truncate text-[10px] text-slate-500">
-                              SKU: {p.sku || "-"} · ID: {p.id}
+                    <FieldLabel text="Kode Voucher" tooltip="Kode yang diketik user saat checkout." />
+                    <input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="HEMAT10" className={inputCls} autoFocus />
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text="Judul" tooltip="Nama voucher untuk admin & customer." />
+                    <input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="Promo Mei Bersinar" className={inputCls} />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <FieldLabel text="Deskripsi" tooltip="Keterangan singkat syarat & ketentuan." />
+                  <textarea value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} placeholder="Deskripsi voucher..." className={inputCls} rows={2} />
+                </div>
+              </fieldset>
+
+              {/* Section 2: Diskon */}
+              <fieldset className="space-y-3">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pengaturan Diskon</legend>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <FieldLabel text="Benefit" tooltip="Diskon harga produk atau subsidi ongkir." />
+                    <select value={form.benefit_scope} onChange={(e) => setForm((p) => ({ ...p, benefit_scope: e.target.value === "shipping" ? "shipping" : "price", target_scope: e.target.value === "shipping" ? "all" : p.target_scope, target_product_ids: e.target.value === "shipping" ? "" : p.target_product_ids }))} className={selectCls}>
+                      <option value="price">Subsidi Harga</option>
+                      <option value="shipping">Subsidi Ongkir</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text="Tipe Diskon" />
+                    <select value={form.discount_type} onChange={(e) => setForm((p) => { const t = e.target.value; return t === "nominal" ? { ...p, discount_type: t, max_discount: 0 } : { ...p, discount_type: t } })} className={selectCls}>
+                      <option value="nominal">Nominal (Rp)</option>
+                      <option value="percent">Persentase (%)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text={form.discount_type === "percent" ? "Diskon (%)" : "Diskon (Rp)"} />
+                    <input type="text" inputMode="numeric" value={formatIdNumber(form.discount_value)} onChange={(e) => setForm((p) => ({ ...p, discount_value: p.discount_type === "percent" ? parseIdNumber(e.target.value, 100) : parseIdNumber(e.target.value) }))} placeholder={form.discount_type === "percent" ? "10" : "20.000"} className={inputCls} />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <FieldLabel text="Maks. Diskon (Rp)" tooltip="Batas atas untuk diskon persen." />
+                    <input type="text" inputMode="numeric" value={formatIdNumber(form.max_discount)} onChange={(e) => setForm((p) => ({ ...p, max_discount: parseIdNumber(e.target.value) }))} disabled={form.discount_type !== "percent" || isProductSpecificPriceVoucher} placeholder="0" className={`${inputCls} ${disabledCls}`} />
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text="Min. Belanja (Rp)" tooltip="Subtotal minimal agar voucher bisa dipakai." />
+                    <input type="text" inputMode="numeric" value={formatIdNumber(form.min_subtotal)} onChange={(e) => setForm((p) => ({ ...p, min_subtotal: parseIdNumber(e.target.value) }))} disabled={isProductSpecificPriceVoucher} placeholder="0" className={`${inputCls} ${disabledCls}`} />
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text="Cakupan Produk" />
+                    <select value={form.target_scope} onChange={(e) => setForm((p) => { const s = e.target.value === "product" ? "product" : "all"; return s === "product" && p.benefit_scope !== "shipping" ? { ...p, target_scope: "product", min_subtotal: 0, max_discount: 0 } : { ...p, target_scope: s } })} disabled={form.benefit_scope === "shipping"} className={`${selectCls} ${disabledCls}`}>
+                      <option value="all">Semua Produk</option>
+                      <option value="product">Produk Tertentu</option>
+                    </select>
+                  </div>
+                </div>
+
+                {form.benefit_scope !== "shipping" && form.target_scope === "product" ? (
+                  <div className="space-y-2 rounded-xl border border-violet-100 bg-violet-50/50 p-3">
+                    <FieldLabel text="Produk Target" tooltip="Cari & pilih produk yang berlaku untuk voucher ini." />
+                    <input value={productQuery} onChange={(e) => setProductQuery(e.target.value)} placeholder="Ketik nama produk..." className={inputCls} />
+                    {productError ? (
+                      <p className="text-xs text-rose-600">{productError}</p>
+                    ) : productLoading ? (
+                      <p className="text-xs text-slate-500">Memuat produk...</p>
+                    ) : productQuery.trim().length >= 2 && productHits.length === 0 ? (
+                      <p className="text-xs text-slate-500">Tidak ditemukan.</p>
+                    ) : productHits.length > 0 ? (
+                      <div className="max-h-36 space-y-1 overflow-y-auto">
+                        {productHits.map((p) => (
+                          <button key={p.id} type="button" onClick={() => addTargetProduct(p.id)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs hover:bg-slate-50">
+                            <div className="h-7 w-7 shrink-0 overflow-hidden rounded bg-slate-100">
+                              {productImageUrl(p) ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={productImageUrl(p)} alt="" className="h-full w-full object-cover" />
+                              ) : null}
+                            </div>
+                            <span className="min-w-0 truncate font-medium text-slate-700">{productLabel(p)}</span>
+                            <span className="ml-auto shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">+ Tambah</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {selectedProductIds.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(selectedProductMeta.length ? selectedProductMeta : selectedProductIds.map((id) => ({ id } as ProductLite))).map((item) => (
+                          <button key={item.id} type="button" onClick={() => removeTargetProduct(item.id)} className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700 hover:bg-emerald-100">
+                            {productLabel(item)} ✕
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">Belum ada produk terpilih.</p>
+                    )}
+                  </div>
+                ) : null}
+              </fieldset>
+
+              {/* Section 3: Kuota & Jadwal */}
+              <fieldset className="space-y-3">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Kuota & Jadwal</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <FieldLabel text="Kuota Total" tooltip="Jumlah pemakaian voucher. 0 = tanpa batas." />
+                    <input type="text" inputMode="numeric" value={formatIdNumber(form.quota_total)} onChange={(e) => setForm((p) => ({ ...p, quota_total: parseIdNumber(e.target.value) }))} placeholder="0 = tanpa batas" className={inputCls} />
+                  </div>
+                  <div className="space-y-1">
+                    <FieldLabel text="Limit / User" tooltip="Maksimal pemakaian per akun. 0 = tanpa batas." />
+                    <input type="text" inputMode="numeric" value={formatIdNumber(form.per_user_limit)} onChange={(e) => setForm((p) => ({ ...p, per_user_limit: parseIdNumber(e.target.value) }))} placeholder="1" className={inputCls} />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DateTimeInput label="Mulai Berlaku" tooltip="Kosongkan = langsung aktif." value={form.starts_at} onChange={(v) => setForm((p) => ({ ...p, starts_at: v }))} inputCls={inputCls} />
+                  <DateTimeInput label="Berakhir" tooltip="Kosongkan = tanpa batas waktu." value={form.ends_at} onChange={(v) => setForm((p) => ({ ...p, ends_at: v }))} inputCls={inputCls} />
+                </div>
+              </fieldset>
+
+              {/* Section 4: Visibilitas */}
+              <fieldset className="space-y-3">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Visibilitas</legend>
+                <div className="flex flex-wrap gap-5">
+                  <label className="inline-flex cursor-pointer items-center gap-2.5">
+                    <input type="checkbox" checked={form.is_active} onChange={(e) => setForm((p) => ({ ...p, is_active: e.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900/20" />
+                    <span className="text-sm text-slate-700">Aktif</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2.5">
+                    <input type="checkbox" checked={form.is_public} onChange={(e) => setForm((p) => ({ ...p, is_public: e.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900/20" />
+                    <span className="text-sm text-slate-700">Publik <span className="text-xs text-slate-400">(tampil ke customer)</span></span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+
+            {/* Modal footer */}
+            <div className="sticky bottom-0 flex items-center gap-2 rounded-b-2xl border-t border-slate-100 bg-white px-5 py-3.5">
+              <button type="button" onClick={() => void submit()} disabled={saving} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60">
+                {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "Buat Voucher"}
+              </button>
+              <button type="button" onClick={resetForm} disabled={saving} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60">
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ========== DAFTAR VOUCHER ========== */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-3">
+          <h2 className="text-sm font-bold text-slate-800">Daftar Voucher</h2>
+        </div>
+        <div className="p-4">
+          {loading ? (
+            <p className="py-6 text-center text-sm text-slate-400">Memuat voucher...</p>
+          ) : rows.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">Belum ada voucher. Buat yang pertama di atas.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {rows.map((v) => {
+                const isEditing = editingId === v.id
+                const discountText = v.discount_type === "percent"
+                  ? `${v.discount_value || 0}%`
+                  : `Rp ${(v.discount_value || 0).toLocaleString("id-ID")}`
+                const scopeText = String(v.benefit_scope || "price").toLowerCase() === "shipping" ? "Ongkir" : "Harga"
+                const remaining = Math.max(0, (Number(v.quota_total) || 0) - (Number(v.quota_used) || 0))
+
+                return (
+                  <div
+                    key={v.id}
+                    className={`group rounded-xl border transition-all ${
+                      isEditing
+                        ? "border-amber-300 bg-amber-50/40 ring-1 ring-amber-200"
+                        : !v.is_active
+                          ? "border-slate-200 bg-slate-50/50"
+                          : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 p-3.5 sm:items-center">
+                      {/* Kode badge */}
+                      <div className={`flex h-12 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed text-center ${
+                        v.is_active ? "border-slate-300 bg-slate-50" : "border-slate-200 bg-slate-100"
+                      }`}>
+                        <span className={`font-mono text-xs font-bold tracking-wider ${v.is_active ? "text-slate-800" : "text-slate-400 line-through"}`}>
+                          {v.code || "—"}
+                        </span>
+                        <span className={`mt-0.5 text-[9px] font-semibold uppercase ${
+                          scopeText === "Ongkir" ? "text-cyan-600" : "text-violet-600"
+                        }`}>
+                          {scopeText}
+                        </span>
+                      </div>
+
+                      {/* Info */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className={`text-sm font-semibold ${v.is_active ? "text-slate-900" : "text-slate-400"}`}>
+                            {v.title || "Voucher"}
+                          </p>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${voucherStatusTone(v)}`}>
+                            {voucherLiveLabel(v)}
+                          </span>
+                          {!v.is_public ? (
+                            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Hidden</span>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-700">{discountText}</span>
+                          {Number(v.per_user_limit) > 0 ? <span>Limit {v.per_user_limit}x/user</span> : null}
+                          {Number(v.min_subtotal) > 0 ? <span>Min. Rp {(v.min_subtotal || 0).toLocaleString("id-ID")}</span> : null}
+                          {v.starts_at || v.ends_at ? (
+                            <span>
+                              {toLocalDateTimeInput(v.starts_at) ? formatDateDisplay(v.starts_at) : "Kapan saja"}
+                              {" — "}
+                              {toLocalDateTimeInput(v.ends_at) ? formatDateDisplay(v.ends_at) : "Tanpa batas"}
+                            </span>
+                          ) : (
+                            <span>Tanpa jadwal</span>
+                          )}
+                        </div>
+
+                        {/* Kuota bar */}
+                        {Number(v.quota_total) > 0 ? (
+                          <div className="mt-1">
+                            {quotaBar(v)}
+                            <p className={`mt-0.5 text-[10px] font-semibold ${quotaTone(v)}`}>
+                              Terpakai {(Number(v.quota_used) || 0).toLocaleString("id-ID")} · Sisa {remaining.toLocaleString("id-ID")}
                             </p>
                           </div>
-                        </div>
-                        <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">Tambah</span>
-                      </button>
-                    ))}
+                        ) : (
+                          <p className="mt-1 text-[10px] text-slate-400">Kuota tak terbatas · Terpakai {(Number(v.quota_used) || 0).toLocaleString("id-ID")}</p>
+                        )}
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex shrink-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+                        <button type="button" onClick={() => fillEditForm(v)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleActive(v)}
+                          disabled={togglingId === v.id}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                            v.is_active
+                              ? "border-amber-200 text-amber-700 hover:bg-amber-50"
+                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                          }`}
+                        >
+                          <Power className="h-3 w-3" />
+                          {togglingId === v.id ? "..." : v.is_active ? "Off" : "On"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteVoucher(v)}
+                          disabled={deletingId === v.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {deletingId === v.id ? "..." : "Hapus"}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-
-              {selectedProductIds.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {(selectedProductMeta.length ? selectedProductMeta : selectedProductIds.map((id) => ({ id } as ProductLite))).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => removeTargetProduct(item.id)}
-                      className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700 hover:bg-emerald-100"
-                    >
-                      {productLabel(item)} ({item.sku || item.id}) ✕
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-500">Belum ada produk terpilih.</p>
-              )}
-
-              <input
-                value={form.target_product_ids}
-                onChange={(e) => setForm((p) => ({ ...p, target_product_ids: e.target.value }))}
-                placeholder="Sinkron otomatis dari picker (opsional edit manual)"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-500 outline-none focus:border-slate-300"
-              />
+                )
+              })}
             </div>
-          ) : null}
-          <div className="space-y-1">
-            <FieldLabel text="Tipe Diskon" tooltip="Nominal untuk angka rupiah, persen untuk potongan %." />
-            <select
-              value={form.discount_type}
-              onChange={(e) =>
-                setForm((p) => {
-                  const nextType = e.target.value
-                  if (nextType === "nominal") {
-                    return { ...p, discount_type: nextType, max_discount: 0 }
-                  }
-                  return { ...p, discount_type: nextType }
-                })
-              }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            >
-              <option value="nominal">Nominal (Rp)</option>
-              <option value="percent">Persentase (%)</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel
-              text={`Nilai Diskon ${form.discount_type === "percent" ? "(%)" : "(Rp)"}`}
-              tooltip={form.discount_type === "percent" ? "Contoh 10 berarti diskon 10%." : "Contoh 20.000 berarti diskon Rp20.000."}
-            />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={formatIdNumber(form.discount_value)}
-              onChange={(e) =>
-                setForm((p) => ({
-                  ...p,
-                  discount_value: p.discount_type === "percent" ? parseIdNumber(e.target.value, 100) : parseIdNumber(e.target.value),
-                }))
-              }
-              placeholder={form.discount_type === "percent" ? "Contoh: 10" : "Contoh: 20.000"}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400"
-            />
-            <p className="text-[11px] text-slate-500">Wajib diisi lebih dari 0.</p>
-          </div>
-          <div className="space-y-1">
-            <FieldLabel text="Maksimal Diskon (Rp)" tooltip="Batas atas diskon untuk tipe persen." />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={formatIdNumber(form.max_discount)}
-              onChange={(e) => setForm((p) => ({ ...p, max_discount: parseIdNumber(e.target.value) }))}
-              disabled={form.discount_type !== "percent" || isProductSpecificPriceVoucher}
-              placeholder="0"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-            />
-            <p className="text-[11px] text-slate-500">
-              {isProductSpecificPriceVoucher
-                ? "Nonaktif untuk voucher produk tertentu."
-                : form.discount_type === "percent"
-                ? "Wajib diisi untuk diskon persen."
-                : "Nonaktif untuk diskon nominal."}
-            </p>
-          </div>
+          )}
         </div>
-
-        <div className="mt-4 flex gap-2">
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={saving}
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-70"
-          >
-            {saving ? "Menyimpan..." : editingId ? "Update Voucher" : "Tambah Voucher"}
-          </button>
-          <button
-            type="button"
-            onClick={resetForm}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        {loading ? (
-          <p className="text-sm text-slate-500">Memuat voucher...</p>
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada voucher.</p>
-        ) : (
-          <div className="space-y-2">
-            {rows.map((v) => (
-              <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    {v.code || "-"} · {v.title || "Voucher"}
-                  </p>
-                  <p className="mt-0.5 text-[11px] font-medium text-slate-700">
-                    Status:{" "}
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${voucherStatusTone(v)}`}>
-                      {voucherLiveLabel(v)}
-                    </span>
-                    {v.starts_at || v.ends_at ? (
-                      <>
-                        {" · "}
-                        {toLocalDateTimeInput(v.starts_at) ? `Mulai ${toLocalDateTimeInput(v.starts_at).replace("T", " ")}` : "Mulai kapan saja"}
-                        {" · "}
-                        {toLocalDateTimeInput(v.ends_at) ? `Sampai ${toLocalDateTimeInput(v.ends_at).replace("T", " ")}` : "Tanpa batas akhir"}
-                      </>
-                    ) : (
-                      " · Tanpa jadwal tanggal"
-                    )}
-                  </p>
-                  <p className="text-[11px] text-slate-500">Dibuat: {formatDateDisplay(v.created)}</p>
-                  <p className="text-xs text-slate-500">
-                    {v.discount_type === "percent" ? `${v.discount_value || 0}%` : `Rp ${(v.discount_value || 0).toLocaleString("id-ID")}`} ·{" "}
-                    {String(v.benefit_scope || "price").toLowerCase() === "shipping" ? "Subsidi Ongkir" : "Subsidi Harga"} ·{" "}
-                    {String(v.target_scope || "all").toLowerCase() === "product" ? "Produk Tertentu" : "Semua Produk"} ·{" "}
-                    {v.is_public ? "Publik" : "Hidden"} · {v.is_active ? "Aktif" : "Nonaktif"}
-                  </p>
-                  <p className={`text-xs ${quotaTone(v)}`}>
-                    Terpakai: {(Number(v.quota_used) || 0).toLocaleString("id-ID")} ·
-                    Sisa: {(Math.max(0, (Number(v.quota_total) || 0) - (Number(v.quota_used) || 0))).toLocaleString("id-ID")}
-                    {Number(v.quota_total) > 0
-                      ? ` dari ${(Number(v.quota_total) || 0).toLocaleString("id-ID")}`
-                      : " (kuota tak terbatas)"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingId(v.id)
-                    setForm({
-                      code: v.code || "",
-                      title: v.title || "",
-                      description: v.description || "",
-                      is_active: Boolean(v.is_active),
-                      is_public: Boolean(v.is_public),
-                      starts_at: toLocalDateTimeInput(v.starts_at),
-                      ends_at: toLocalDateTimeInput(v.ends_at),
-                      quota_total: Number(v.quota_total) || 0,
-                      per_user_limit: Number(v.per_user_limit) || 0,
-                      min_subtotal: Number(v.min_subtotal) || 0,
-                      discount_type: String(v.discount_type || "nominal"),
-                      discount_value: Number(v.discount_value) || 0,
-                      max_discount: Number(v.max_discount) || 0,
-                      benefit_scope: String(v.benefit_scope || "price") === "shipping" ? "shipping" : "price",
-                      target_scope: String(v.target_scope || "all") === "product" ? "product" : "all",
-                      target_product_ids: String(v.target_product_ids || ""),
-                    })
-                  }}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Edit
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   )

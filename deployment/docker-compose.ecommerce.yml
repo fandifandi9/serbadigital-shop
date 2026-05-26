@@ -1,0 +1,67 @@
+# ============================================================
+#  ECOMMERCE STACK — serbadigitalid.com
+#  Location: /opt/apps/ecommerce/docker-compose.yml
+#
+#  PocketBase  : pb.serbadigitalid.com  (internal :8090)
+#  Next.js App : serbadigitalid.com     (internal :3000)
+# ============================================================
+
+name: serbadigital-ecommerce
+
+services:
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:latest
+    container_name: ecom-pocketbase
+    restart: unless-stopped
+    command: serve --http=0.0.0.0:8090
+    volumes:
+      - /opt/data/ecommerce-pocketbase/pb_data:/pb/pb_data
+      - /opt/data/ecommerce-pocketbase/pb_migrations:/pb/pb_migrations
+    networks:
+      - ecom-net
+      - proxy-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8090/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  app:
+    image: serbadigital/ecommerce:latest
+    container_name: ecom-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+    networks:
+      - ecom-net
+      - proxy-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  ecom-net:
+    external: true
+  proxy-net:
+    external: true

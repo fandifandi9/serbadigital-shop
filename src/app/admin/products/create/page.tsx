@@ -21,6 +21,7 @@ type CreateProductForm = {
   name_en: string
   description_id: string
   description_en: string
+  video_url: string
   price: string
   compare_price: string
   stock: string
@@ -132,6 +133,7 @@ export default function CreateProductPage() {
     name_en: "",
     description_id: "",
     description_en: "",
+    video_url: "",
     price: "",
     compare_price: "",
     stock: "",
@@ -362,6 +364,7 @@ export default function CreateProductPage() {
       data.append("name_en", form.name_en.trim())
       data.append("description_id", form.description_id.trim())
       data.append("description_en", form.description_en.trim())
+      data.append("video_url", form.video_url.trim())
       const validVariants = form.variants.filter((v) => v.name.trim() && v.value.trim())
       const firstVariant = validVariants[0]
       const totalVariantStock = validVariants.reduce((acc, variant) => acc + Math.max(0, parseNumber(variant.stock)), 0)
@@ -568,6 +571,15 @@ export default function CreateProductPage() {
                   rows={4}
                   value={form.description_en}
                   onChange={handleChange}
+                />
+              </AdminField>
+              <AdminField label="Video YouTube" hint="Link video YouTube produk (opsional). Contoh: https://www.youtube.com/watch?v=xxxxx">
+                <input
+                  name="video_url"
+                  value={form.video_url}
+                  onChange={handleChange}
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400"
                 />
               </AdminField>
             </div>

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { pb } from "@/lib/pocketbase"
 import { pbFile } from "@/lib/pbImage"
-import { openChatWidget, writeChatProductContext } from "@/lib/chatProductContext"
+import { askWhatsAppAboutProduct } from "@/lib/whatsappStorefront"
+import { extractProductId, productUrl } from "@/lib/productSlug"
 import type { CategoryRecord } from "@/lib/categories"
 import { categoryLangLabel, categoryProductKey, fetchActiveCategoriesSorted } from "@/lib/categories"
 import {
@@ -25,6 +26,7 @@ import { buildCartItemId } from "@/lib/cartStock"
 import CartQuantityInput from "@/components/cart/CartQuantityInput"
 import AffiliateGuestCheckoutBar from "@/components/affiliate/AffiliateGuestCheckoutBar"
 import BrandMark from "@/components/brand/BrandMark"
+import ProductZoomModal from "@/components/ProductZoomModal"
 import {
   ArrowLeft,
   ChevronDown,
@@ -65,6 +67,7 @@ type ProductRecord = {
   preorder_eta_id?: string
   preorder_eta_en?: string
   specs_json?: string
+  video_url?: string
 }
 
 type RelatedProduct = {
@@ -112,6 +115,20 @@ type ReviewRecord = {
 }
 
 const formatCurrency = (value?: number) => `Rp ${(value || 0).toLocaleString("id-ID")}`
+
+const extractYouTubeId = (url?: string): string | null => {
+  if (!url) return null
+  const trimmed = url.trim()
+  if (!trimmed) return null
+  const patterns = [
+    /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+  ]
+  for (const re of patterns) {
+    const m = trimmed.match(re)
+    if (m?.[1]) return m[1]
+  }
+  return null
+}
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
@@ -180,6 +197,8 @@ export default function ProductDetailPage() {
   const [detailTab, setDetailTab] = useState<"description" | "productInfo">("description")
   const [descExpanded, setDescExpanded] = useState(false)
 
+  const productId = extractProductId(id as string)
+
   useEffect(() => {
     void fetchActiveCategoriesSorted().then((list) => {
       const r: Record<string, CategoryRecord> = {}
@@ -194,9 +213,9 @@ export default function ProductDetailPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await pb.collection("products").getOne<ProductRecord>(id as string)
+        const res = await pb.collection("products").getOne<ProductRecord>(productId)
         const variantRes = await pb.collection("product_variants").getFullList<ProductVariantRecord>({
-          filter: `product_id = "${id}" && is_active = true`,
+          filter: `product_id = "${productId}" && is_active = true`,
           sort: "sort_order,created",
         })
         setProduct(res)
@@ -212,8 +231,8 @@ export default function ProductDetailPage() {
       }
     }
 
-    if (id) void load()
-  }, [id])
+    if (productId) void load()
+  }, [productId])
 
   useEffect(() => {
     const loadRelated = async () => {
@@ -257,50 +276,8 @@ export default function ProductDetailPage() {
   }, [product?.category, product?.id])
 
   useEffect(() => {
-    if (!product?.id) return
-    if (typeof window === "undefined") return
-    const productName =
-      (lang === "EN" ? product.name_en || product.name_id : product.name_id) ||
-      product.name_id ||
-      product.name_en ||
-      "Produk"
-    const priceBase = Number(product.price) || 0
-    const selectedVariant = variantOptions.find((v) => v.id === selectedVariantId) || null
-    const selectedVariantImageUrl =
-      selectedVariant?.image && product.id
-        ? pb.files.getURL(selectedVariant as unknown as Record<string, unknown>, selectedVariant.image)
-        : ""
-    const mainImg = images[activeImage] || images[0]
-    const fallbackImageUrl = mainImg ? pbFile("products", product.id, mainImg) : ""
-    const productImageUrl = selectedVariantImageUrl || fallbackImageUrl || ""
-    const variantPricesGuess = variantOptions
-      .map((v) => Math.max(0, Number(v.price_varian) || 0))
-      .filter((n) => n > 0)
-    const variantMinGuess = variantPricesGuess.length ? Math.min(...variantPricesGuess) : priceBase
-    const effectivePriceChat =
-      variantOptions.length > 0 ? (selectedVariant ? Number(selectedVariant.price_varian ?? 0) : variantMinGuess) : priceBase
-    writeChatProductContext({
-      product_id: product.id,
-      product_name: productName,
-      product_link: window.location.pathname,
-      product_image_url: productImageUrl,
-      product_price: effectivePriceChat,
-    })
-  }, [
-    product?.id,
-    product?.name_id,
-    product?.name_en,
-    product?.price,
-    lang,
-    variantOptions,
-    selectedVariantId,
-    images,
-    activeImage,
-  ])
-
-  useEffect(() => {
     const loadReviews = async () => {
-      if (!id) return
+      if (!productId) return
       try {
         const variantIds = variantOptions.map((item) => item.id).filter(Boolean)
         const variantFilter =
@@ -308,7 +285,7 @@ export default function ProductDetailPage() {
             ? ` || (${variantIds.map((variantId) => `variant_id = "${variantId}"`).join(" || ")})`
             : ""
         const res = await pb.collection("reviews").getList<ReviewRecord>(reviewPage, 10, {
-          filter: `(product_id = "${id}"${variantFilter}) && is_visible = true`,
+          filter: `(product_id = "${productId}"${variantFilter}) && is_visible = true`,
           sort: "-created",
         })
         setReviews(res.items || [])
@@ -320,7 +297,7 @@ export default function ProductDetailPage() {
       }
     }
     void loadReviews()
-  }, [id, reviewPage, variantOptions])
+  }, [productId, reviewPage, variantOptions])
 
   useEffect(() => {
     if (!product) return
@@ -343,7 +320,7 @@ export default function ProductDetailPage() {
   useEffect(() => {
     setDetailTab("description")
     setDescExpanded(false)
-  }, [id])
+  }, [productId])
 
   if (loading) {
     return (
@@ -367,6 +344,7 @@ export default function ProductDetailPage() {
 
   const name = lang === "EN" ? product.name_en || product.name_id : product.name_id
   const desc = lang === "EN" ? product.description_en || product.description_id : product.description_id
+  const youtubeId = extractYouTubeId(product.video_url)
 
   const price = Number(product.price) || 0
   const compare = Number(product.compare_price) || 0
@@ -437,7 +415,7 @@ export default function ProductDetailPage() {
       const returnPath =
         typeof window !== "undefined"
           ? `${window.location.pathname}${window.location.search}`
-          : `/products/${id}`
+          : productUrl(product)
       redirectToSignIn(router, returnPath)
       return false
     }
@@ -509,38 +487,37 @@ export default function ProductDetailPage() {
     catKey && categoryByProductKey[catKey] ? categoryLangLabel(categoryByProductKey[catKey], lang) : catKey || "-"
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-24 pt-20 sm:px-6">
-      <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white px-4 py-3">
+    <div className="mx-auto max-w-7xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
         <BrandMark href="/" variant="full" size="sm" />
         <button
           type="button"
           onClick={() => router.back()}
-          className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-700 hover:bg-gray-50 sm:px-3 sm:py-2 sm:text-sm"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           Kembali
         </button>
-      </div>
-      {/* Breadcrumb */}
-      <div className="mb-8 text-sm text-gray-500">
+      </header>
+      <nav className="mb-4 truncate text-xs text-gray-500 sm:text-sm" aria-label="Breadcrumb">
         <Link href="/" className="hover:text-gray-900">Beranda</Link>
-        <span className="mx-2">›</span>
+        <span className="mx-1.5">›</span>
         <Link href="/products" className="hover:text-gray-900">Produk</Link>
         {product.category && (
           <>
-            <span className="mx-2">›</span>
+            <span className="mx-1.5">›</span>
             <Link href={`/products?category=${encodeURIComponent(catKey)}`} className="hover:text-gray-900">
               {categoryHuman}
             </Link>
           </>
         )}
-        <span className="mx-2">›</span>
+        <span className="mx-1.5">›</span>
         <span className="text-gray-900">{name}</span>
-      </div>
+      </nav>
 
-      <div className="grid items-start gap-10 lg:grid-cols-[96px_1fr_1fr]">
-        {/* Thumbnails */}
-        <div className="hidden self-start lg:flex lg:flex-col lg:gap-3">
+      <div className="grid items-start gap-6 lg:grid-cols-[80px_1fr_1fr] lg:gap-8">
+        {/* Thumbnails — sticky */}
+        <div className="hidden self-start lg:sticky lg:top-20 lg:flex lg:flex-col lg:gap-3">
           {images.slice(0, 6).map((img, idx) => {
             const url = pbFile("products", product.id, img)
             const active = idx === activeImage
@@ -549,7 +526,7 @@ export default function ProductDetailPage() {
                 key={`${img}-${idx}`}
                 type="button"
                 onClick={() => setActiveImage(idx)}
-                className={`h-20 w-20 shrink-0 overflow-hidden rounded-2xl border bg-neutral-200 ${active ? "border-gray-900" : "border-gray-200 hover:border-gray-400"}`}
+                className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border bg-neutral-200 ${active ? "border-gray-900" : "border-gray-200 hover:border-gray-400"}`}
                 aria-label={`Image ${idx + 1}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -559,9 +536,9 @@ export default function ProductDetailPage() {
           })}
         </div>
 
-        {/* Main image — 4:5 + geser kiri/kanan (sentuh) / tombol; tap/klik = zoom (bukan setelah geser). */}
+        {/* Main image — sticky + geser kiri/kanan (sentuh) / tombol; tap/klik = zoom (bukan setelah geser). */}
         <div
-          className="relative aspect-[4/5] w-full self-start overflow-hidden rounded-3xl border border-gray-100 bg-neutral-200"
+          className="relative aspect-square w-full self-start overflow-hidden rounded-2xl border border-gray-100 bg-white lg:sticky lg:top-20 lg:aspect-[4/5]"
           onTouchStart={(e) => {
             if (images.length <= 1) return
             galleryTouchStartX.current = e.touches[0].clientX
@@ -581,7 +558,7 @@ export default function ProductDetailPage() {
           <img
             src={imageUrl}
             alt={name || "Produk"}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+            className="pointer-events-none absolute inset-0 h-full w-full object-contain object-center p-3"
           />
           <button
             type="button"
@@ -633,6 +610,26 @@ export default function ProductDetailPage() {
           )}
         </div>
 
+        {/* Mobile thumbnails */}
+        {images.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
+            {images.slice(0, 8).map((img, idx) => {
+              const url = pbFile("products", product.id, img)
+              return (
+                <button
+                  key={`mob-${img}-${idx}`}
+                  type="button"
+                  onClick={() => setActiveImage(idx)}
+                  className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border ${idx === activeImage ? "border-gray-900 ring-1 ring-gray-900" : "border-gray-200"}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         {/* Info */}
         <div>
           {badge ? (
@@ -643,7 +640,7 @@ export default function ProductDetailPage() {
             </div>
           ) : null}
 
-          <h1 className="mt-3 text-3xl font-bold text-gray-900">{name}</h1>
+          <h1 className="mt-2 text-2xl font-bold text-gray-900 lg:text-3xl">{name}</h1>
 
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-gray-600">
             {renderStars(effectiveRating)}
@@ -664,7 +661,7 @@ export default function ProductDetailPage() {
             </span>
           </div>
 
-          <div className="mt-6 border-t pt-6">
+          <div className="mt-4 border-t pt-4">
             <div className="flex flex-wrap items-baseline gap-4">
               <div className="text-3xl font-bold text-gray-900">
                 {needsVariantChoice
@@ -826,120 +823,108 @@ export default function ProductDetailPage() {
             <button
               type="button"
               onClick={() => {
-                if (typeof window === "undefined") return
-                writeChatProductContext({
-                  product_id: product.id,
-                  product_name: name || (lang === "EN" ? "Product" : "Produk"),
-                  product_link: window.location.pathname,
-                  product_image_url: imageUrl,
-                  product_price: needsVariantChoice
-                    ? variantPriceMin > 0
-                      ? variantPriceMin
-                      : price
-                    : effectivePrice,
-                })
-                openChatWidget()
+                askWhatsAppAboutProduct(
+                  {
+                    product_id: product.id,
+                    product_name: name || (lang === "EN" ? "Product" : "Produk"),
+                    product_link: window.location.pathname,
+                    product_image_url: imageUrl,
+                    product_price: needsVariantChoice
+                      ? variantPriceMin > 0
+                        ? variantPriceMin
+                        : price
+                      : effectivePrice,
+                  },
+                  lang,
+                )
               }}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900 transition hover:bg-sky-100"
             >
               <MessageCircle className="h-5 w-5 shrink-0" />
-              {lang === "EN" ? "Attach this product & open chat" : "Pasang produk ini ke chat & buka percakapan"}
+              {lang === "EN" ? "Ask about this product on WhatsApp" : "Tanya produk ini via WhatsApp"}
             </button>
-
-            <div className="mt-8 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 text-center">
-                <Truck className="mx-auto h-5 w-5 text-gray-700" />
-                <div className="mt-2 text-sm font-semibold">Gratis Ongkir</div>
-                <div className="text-xs text-gray-500">Min. belanja 100rb</div>
-              </div>
-              <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 text-center">
-                <ShieldCheck className="mx-auto h-5 w-5 text-gray-700" />
-                <div className="mt-2 text-sm font-semibold">Garansi Asli</div>
-                <div className="text-xs text-gray-500">100% produk original</div>
-              </div>
-              <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 text-center">
-                <RotateCcw className="mx-auto h-5 w-5 text-gray-700" />
-                <div className="mt-2 text-sm font-semibold">Retur Mudah</div>
-                <div className="text-xs text-gray-500">7 hari retur gratis</div>
-              </div>
-            </div>
-
-            <div className="mt-8">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-gray-500">Tags:</span>
-                {[
-                  product.category ? `#${product.category.toLowerCase().replaceAll(" ", "_")}` : null,
-                  product.brand ? `#${product.brand.toLowerCase().replaceAll(" ", "_")}` : null,
-                  ...labels.map((l) => `#${l}`),
-                ]
-                  .filter(Boolean)
-                  .slice(0, 5)
-                  .map((t) => (
-                    <span key={t} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700">
-                      {t}
-                    </span>
-                  ))}
-              </div>
-
-              <div className="mt-4 flex items-center gap-3 text-sm text-gray-500">
-                <span>Bagikan:</span>
-                <button type="button" className="rounded-lg border border-gray-200 p-2 hover:bg-gray-50" aria-label="Copy link">
-                  <Link2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
 
           </div>
         </div>
       </div>
 
-      {zoomOpen && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setZoomOpen(false)}
-        >
-          <div className="relative w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="absolute right-2 top-2 z-10 rounded-full bg-white/90 px-3 py-1 text-sm font-medium text-gray-700 hover:bg-white"
-              onClick={() => setZoomOpen(false)}
-            >
-              {lang === "EN" ? "Close" : "Tutup"}
-            </button>
-            {images.length > 1 ? (
-              <>
-                <button
-                  type="button"
-                  className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/90 p-2.5 text-gray-800 shadow hover:bg-white sm:left-4"
-                  aria-label={lang === "EN" ? "Previous image" : "Gambar sebelumnya"}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handlePrevImage()
-                  }}
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-                <button
-                  type="button"
-                  className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/90 p-2.5 text-gray-800 shadow hover:bg-white sm:right-4"
-                  aria-label={lang === "EN" ? "Next image" : "Gambar berikutnya"}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleNextImage()
-                  }}
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
-              </>
-            ) : null}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={imageUrl} alt={name || "Produk"} className="max-h-[85vh] w-full rounded-2xl bg-white object-contain p-2" />
+      {/* Video preview YouTube — prominent */}
+      {youtubeId ? (
+        <div className="mt-8 overflow-hidden rounded-2xl border border-gray-200 bg-gray-900 shadow-sm">
+          <div className="flex items-center gap-2 border-b border-gray-700 bg-gray-800 px-4 py-2.5">
+            <span className="text-sm text-red-500">▶</span>
+            <h3 className="text-sm font-semibold text-white">Video Produk</h3>
+          </div>
+          <div className="relative w-full" style={{ paddingBottom: "56.25%" }}>
+            <iframe
+              src={`https://www.youtube.com/embed/${youtubeId}?rel=0`}
+              title={`Video ${name || "Produk"}`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="absolute inset-0 h-full w-full"
+            />
           </div>
         </div>
+      ) : null}
+
+      {/* Trust badges + tags — di luar grid agar tidak memperpanjang kolom kanan */}
+      <div className="mt-8 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 text-center">
+          <Truck className="mx-auto h-5 w-5 text-gray-700" />
+          <div className="mt-1.5 text-xs font-semibold">Gratis Ongkir</div>
+          <div className="text-[10px] text-gray-500">Min. belanja 100rb</div>
+        </div>
+        <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 text-center">
+          <ShieldCheck className="mx-auto h-5 w-5 text-gray-700" />
+          <div className="mt-1.5 text-xs font-semibold">Garansi Asli</div>
+          <div className="text-[10px] text-gray-500">100% produk original</div>
+        </div>
+        <div className="rounded-2xl border border-gray-100 bg-gray-50 p-3 text-center">
+          <RotateCcw className="mx-auto h-5 w-5 text-gray-700" />
+          <div className="mt-1.5 text-xs font-semibold">Retur Mudah</div>
+          <div className="text-[10px] text-gray-500">7 hari retur gratis</div>
+        </div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-gray-500">Tags:</span>
+          {[
+            product.category ? `#${product.category.toLowerCase().replaceAll(" ", "_")}` : null,
+            product.brand ? `#${product.brand.toLowerCase().replaceAll(" ", "_")}` : null,
+            ...labels.map((l) => `#${l}`),
+          ]
+            .filter(Boolean)
+            .slice(0, 5)
+            .map((t) => (
+              <span key={t} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700">
+                {t}
+              </span>
+            ))}
+        </div>
+        <div className="flex items-center gap-3 text-sm text-gray-500">
+          <span>Bagikan:</span>
+          <button type="button" className="rounded-lg border border-gray-200 p-2 hover:bg-gray-50" aria-label="Copy link">
+            <Link2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {zoomOpen && (
+        <ProductZoomModal
+          images={images}
+          productId={product.id}
+          activeIndex={activeImage}
+          selectedVariantImageUrl={selectedVariantImageUrl}
+          name={name || "Produk"}
+          lang={lang}
+          onClose={() => setZoomOpen(false)}
+          onChangeIndex={setActiveImage}
+        />
       )}
 
       {/* Deskripsi / Informasi produk — tab (default Deskripsi) + expandable baca selengkapnya */}
-      <div className="mt-16">
+      <div className="mt-10">
         <div className="border-b border-gray-200">
           <div className="flex gap-8 sm:gap-14" role="tablist" aria-label={lang === "EN" ? "Product details" : "Detail produk"}>
             <button
@@ -1041,38 +1026,8 @@ export default function ProductDetailPage() {
         </div>
       </div>
 
-      {variants.length > 0 && (
-        <div className="mt-12">
-          <h2 className="text-2xl font-bold">Varian Produk</h2>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {variants.map((variant, index) => (
-              <div
-                key={`${variant.name}-${variant.value}-${index}`}
-                className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700"
-              >
-                {variant.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={
-                      variant.image?.startsWith("data:image/")
-                        ? variant.image
-                        : pb.files.getURL(variant as unknown as Record<string, unknown>, variant.image || "")
-                    }
-                    alt={`${variant.name}-${variant.value}`}
-                    className="h-7 w-7 rounded-full object-cover"
-                  />
-                ) : null}
-                <span>
-                  <span className="font-semibold">{variant.name}:</span> {variant.value}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Reviews */}
-      <div className="mt-16">
+      <div className="mt-10">
         <h2 className="text-2xl font-bold">Ulasan Pembeli</h2>
         <div className="mt-6 grid gap-8 rounded-3xl border border-gray-100 bg-white p-6 lg:grid-cols-[320px_1fr]">
           <div className="rounded-2xl bg-gray-50 p-6 text-center">
@@ -1155,17 +1110,17 @@ export default function ProductDetailPage() {
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {related.map((p) => (
               <div key={p.id} className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
-                <Link href={`/products/${p.id}`} className="block">
+                <Link href={productUrl(p)} className="block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={p.image?.[0] ? pbFile("products", p.id, p.image[0]) : "/placeholder.png"}
                     alt={p.name_id || p.name_en || "Produk"}
-                    className="aspect-[4/3] w-full object-cover"
+                    className="aspect-square w-full bg-gray-50 object-contain p-2"
                   />
                 </Link>
                 <div className="p-4">
                   <div className="text-xs font-medium text-gray-500">{p.brand || p.category || "-"}</div>
-                  <Link href={`/products/${p.id}`} className="mt-2 block text-sm font-semibold text-gray-900 hover:underline">
+                  <Link href={productUrl(p)} className="mt-2 block text-sm font-semibold text-gray-900 hover:underline">
                     {lang === "EN" ? p.name_en || p.name_id : p.name_id}
                   </Link>
                   <div className="mt-2 flex items-end justify-between gap-3">
@@ -1189,7 +1144,7 @@ export default function ProductDetailPage() {
                       }
                       onClick={() => {
                         if (p.has_variants) {
-                          router.push(`/products/${p.id}`)
+                          router.push(productUrl(p))
                           window.dispatchEvent(
                             new CustomEvent("toast", {
                               detail: {

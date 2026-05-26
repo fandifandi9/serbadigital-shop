@@ -8,6 +8,7 @@ import {
   formatVoucherDiscountLabel,
   formatVoucherEndsAt,
   formatVoucherMinSpend,
+  formatVoucherQuotaLabel,
   formatVoucherStartsAt,
   isVoucherStarted,
   themeForVoucher,
@@ -38,6 +39,7 @@ export default function VoucherCard({
   const code = String(voucher.code || "").trim().toUpperCase()
   const discountLabel = formatVoucherDiscountLabel(voucher, lang)
   const minSpend = formatVoucherMinSpend(voucher, lang)
+  const quotaLabel = formatVoucherQuotaLabel(voucher, lang)
   const timeLabel = upcoming
     ? formatVoucherStartsAt(voucher, lang)
     : formatVoucherEndsAt(voucher, lang)
@@ -124,6 +126,7 @@ export default function VoucherCard({
 
           <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[10px] text-white/70">
             {minSpend ? <span>{minSpend}</span> : null}
+            {quotaLabel ? <span>{minSpend ? "· " : ""}{quotaLabel}</span> : null}
             {timeLabel ? <span>· {timeLabel}</span> : null}
             {!upcoming && !isVoucherStarted(voucher) ? (
               <span>· {lang === "EN" ? "Not started" : "Belum aktif"}</span>

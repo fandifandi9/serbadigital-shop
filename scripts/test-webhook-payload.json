@@ -1,0 +1,14 @@
+{
+  "event": "messages.upsert",
+  "instance": "serbadigital",
+  "data": {
+    "key": {
+      "remoteJid": "6281234567890@s.whatsapp.net",
+      "fromMe": false
+    },
+    "message": {
+      "conversation": "tes webhook dari script"
+    },
+    "pushName": "Test User"
+  }
+}

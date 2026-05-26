@@ -1,0 +1,82 @@
+# Evolution API v2.3.7 — stack lengkap (Postgres + Redis + API)
+#
+# Setup:
+#   cp evolution.env.example .env
+#   docker compose -f docker-compose.whatsapp.yml down -v   # reset jika perlu
+#   docker compose -f docker-compose.whatsapp.yml up -d
+#   docker compose -f docker-compose.whatsapp.yml logs -f evolution-api
+#
+# Manager (scan QR): http://127.0.0.1:8080/manager
+# API key header: apikey: serbadigital-local-bridge-key
+
+name: serbadigital-whatsapp
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: evolution-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-evolution}
+      POSTGRES_USER: ${POSTGRES_USER:-evolution}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-evolution_dev_pass}
+    volumes:
+      - evolution_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-evolution} -d ${POSTGRES_DB:-evolution}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - evolution-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: evolution-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - evolution_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - evolution-net
+
+  evolution-api:
+    image: evoapicloud/evolution-api:v2.3.7
+    container_name: serbadigital-evolution-api
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - evolution_instances:/evolution/instances
+    networks:
+      - evolution-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 90s
+
+networks:
+  evolution-net:
+    driver: bridge
+
+volumes:
+  evolution_pg_data:
+  evolution_redis_data:
+  evolution_instances:

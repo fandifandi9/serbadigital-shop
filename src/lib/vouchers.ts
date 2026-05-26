@@ -9,6 +9,9 @@ export type VoucherRecord = {
   is_public?: boolean
   starts_at?: string
   ends_at?: string
+  quota_total?: number
+  quota_used?: number
+  per_user_limit?: number
   min_subtotal?: number
   benefit_scope?: "price" | "shipping" | string
   target_scope?: "all" | "product" | string
@@ -42,10 +45,25 @@ export function isVoucherPublic(v: VoucherRecord): boolean {
   return v.is_public !== false
 }
 
+export function isVoucherQuotaExhausted(v: VoucherRecord): boolean {
+  const total = Math.max(0, Number(v.quota_total) || 0)
+  if (total <= 0) return false
+  const used = Math.max(0, Number(v.quota_used) || 0)
+  return used >= total
+}
+
+export function voucherQuotaRemaining(v: VoucherRecord): number | null {
+  const total = Math.max(0, Number(v.quota_total) || 0)
+  if (total <= 0) return null
+  const used = Math.max(0, Number(v.quota_used) || 0)
+  return Math.max(0, total - used)
+}
+
 export function isVoucherAvailable(v: VoucherRecord, nowMs = Date.now()): boolean {
   if (!v.is_active) return false
   const ends = parseVoucherMs(v.ends_at)
   if (ends && nowMs > ends) return false
+  if (isVoucherQuotaExhausted(v)) return false
   return true
 }
 
@@ -95,6 +113,13 @@ export function formatVoucherMinSpend(v: VoucherRecord, lang: "EN" | "ID"): stri
   const min = Math.max(0, Number(v.min_subtotal) || 0)
   if (min <= 0) return null
   return lang === "EN" ? `Min. spend ${formatVoucherCurrency(min)}` : `Min. belanja ${formatVoucherCurrency(min)}`
+}
+
+export function formatVoucherQuotaLabel(v: VoucherRecord, lang: "EN" | "ID"): string | null {
+  const remaining = voucherQuotaRemaining(v)
+  if (remaining === null) return null
+  if (remaining <= 0) return lang === "EN" ? "Sold out" : "Habis"
+  return lang === "EN" ? `${remaining} left` : `Sisa ${remaining}`
 }
 
 export function formatVoucherEndsAt(v: VoucherRecord, lang: "EN" | "ID"): string | null {

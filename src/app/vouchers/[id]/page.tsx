@@ -14,6 +14,8 @@ type VoucherDetail = {
   is_active?: boolean
   starts_at?: string
   ends_at?: string
+  quota_total?: number
+  quota_used?: number
   min_subtotal?: number
   discount_type?: "percent" | "nominal" | string
   discount_value?: number
@@ -74,7 +76,25 @@ export default function VoucherDetailPage() {
     const ends = parseMs(voucher.ends_at)
     if (starts && now < starts) return "Belum berlaku"
     if (ends && now > ends) return "Sudah berakhir"
+    const total = Math.max(0, Number(voucher.quota_total) || 0)
+    const used = Math.max(0, Number(voucher.quota_used) || 0)
+    if (total > 0 && used >= total) return "Kuota habis"
     return "Aktif & berlaku"
+  }, [voucher])
+
+  const liveLabelTone = useMemo(() => {
+    if (liveLabel === "Aktif & berlaku") return "bg-emerald-50 text-emerald-700"
+    if (liveLabel === "Belum berlaku") return "bg-amber-50 text-amber-700"
+    return "bg-rose-50 text-rose-700"
+  }, [liveLabel])
+
+  const quotaInfo = useMemo(() => {
+    if (!voucher) return null
+    const total = Math.max(0, Number(voucher.quota_total) || 0)
+    if (total <= 0) return null
+    const used = Math.max(0, Number(voucher.quota_used) || 0)
+    const remaining = Math.max(0, total - used)
+    return { total, used, remaining }
   }, [voucher])
 
   if (loading) {
@@ -110,7 +130,7 @@ export default function VoucherDetailPage() {
       <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-bold text-gray-900">{voucher.title || voucher.code || "Voucher"}</h1>
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{liveLabel}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${liveLabelTone}`}>{liveLabel}</span>
         </div>
         <p className="mt-1 text-sm font-semibold text-gray-700">{String(voucher.code || "").toUpperCase() || "-"}</p>
         <p className="mt-4 text-sm text-gray-600">{voucher.description || "Tidak ada deskripsi voucher."}</p>
@@ -136,6 +156,16 @@ export default function VoucherDetailPage() {
             <div className="text-xs text-gray-500">Berakhir</div>
             <div className="text-sm font-semibold text-gray-900">{toDateText(voucher.ends_at)}</div>
           </div>
+          {quotaInfo ? (
+            <div className={`rounded-xl border p-3 ${quotaInfo.remaining <= 0 ? "border-rose-200 bg-rose-50" : "border-gray-100 bg-gray-50"}`}>
+              <div className="text-xs text-gray-500">Kuota Tersedia</div>
+              <div className={`text-sm font-semibold ${quotaInfo.remaining <= 0 ? "text-rose-600" : quotaInfo.remaining <= 3 ? "text-amber-600" : "text-gray-900"}`}>
+                {quotaInfo.remaining <= 0
+                  ? "Habis"
+                  : `${quotaInfo.remaining} dari ${quotaInfo.total}`}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-blue-800">

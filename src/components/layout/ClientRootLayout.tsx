@@ -13,6 +13,7 @@ import StoreFavicon from "@/components/StoreFavicon"
 import AffiliateRefCaptureBoundary from "@/components/AffiliateRefCaptureBoundary"
 import PwaServiceWorkerRegister from "@/components/pwa/PwaServiceWorkerRegister"
 import PwaInstallPrompt from "@/components/pwa/PwaInstallPrompt"
+import { NavChromeProvider } from "@/context/NavChromeContext"
 
 export default function ClientRootLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -21,8 +22,12 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
   const isCheckout = pathname.startsWith("/checkout")
   const isPrint = pathname.startsWith("/print")
   const isProductDetail = /^\/products\/[^/]+$/.test(pathname)
+  const isHome = pathname === "/"
   const showNavbar = !isAdmin && !isProductDetail && !isPrint
   const showPwa = !isAdmin && !isPrint
+
+  const mainTopPad =
+    showNavbar && !isHome ? "pt-16 sm:pt-[4.25rem]" : ""
 
   return (
     <>
@@ -33,6 +38,7 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
           <AffiliateRefCaptureBoundary />
           <CartProvider>
             <WishlistProvider>
+            <NavChromeProvider>
             {showNavbar ? <Navbar /> : null}
             {!isAdmin && !isPrint ? <LoginModal /> : null}
             {!isPrint ? <Toast /> : null}
@@ -41,9 +47,7 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
               className={
                 isPrint
                   ? "min-h-0 bg-white"
-                  : showNavbar
-                    ? "min-h-screen pt-20 pb-[env(safe-area-inset-bottom)]"
-                    : "min-h-screen pb-[env(safe-area-inset-bottom)]"
+                  : `min-h-screen pb-[env(safe-area-inset-bottom)] ${mainTopPad}`.trim()
               }
             >
               {children}
@@ -51,6 +55,7 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
 
             {!isAdmin && !isCheckout && !isPrint ? <Footer /> : null}
             {showPwa ? <PwaInstallPrompt /> : null}
+            </NavChromeProvider>
             </WishlistProvider>
           </CartProvider>
         </AppProvider>

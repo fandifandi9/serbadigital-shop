@@ -18,6 +18,12 @@ const COLLECTION = "account_notifications"
 /** Dipanggil dari Navbar setelah notifikasi dibaca di halaman profil. */
 export const ACCOUNT_NOTIFICATIONS_CHANGED_EVENT = "account-notifications-changed"
 
+export function dispatchAccountNotificationsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(ACCOUNT_NOTIFICATIONS_CHANGED_EVENT))
+  }
+}
+
 export const markNotificationRead = async (notificationId: string) => {
   await pb.collection(COLLECTION).update(notificationId, { is_read: true })
 }
@@ -37,6 +43,7 @@ export const createUserNotification = async (payload: {
     link: payload.link || "",
     is_read: false,
   })
+  dispatchAccountNotificationsChanged()
 }
 
 export const markAllNotificationsRead = async (userId: string) => {

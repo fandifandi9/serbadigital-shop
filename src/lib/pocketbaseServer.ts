@@ -7,6 +7,9 @@ function resolvePocketBaseUrl(): string {
     process.env.NEXT_PUBLIC_POCKETBASE_URL?.trim() ||
     ""
   if (raw) return raw.replace(/\/$/, "")
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("PB_URL_SERVER not configured — set PB_URL_SERVER or NEXT_PUBLIC_POCKETBASE_URL")
+  }
   return "http://127.0.0.1:8090"
 }
 

@@ -46,6 +46,9 @@ export default function ProfileNotificationsPage() {
 
   useEffect(() => {
     void load()
+    if (!user?.id) return
+    const timer = window.setInterval(() => void load(), 12000)
+    return () => window.clearInterval(timer)
   }, [user?.id])
 
   const displayRows = useMemo(() => dedupeNotificationsForDisplay(rows), [rows])

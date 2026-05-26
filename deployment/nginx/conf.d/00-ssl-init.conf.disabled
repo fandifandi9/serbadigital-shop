@@ -1,0 +1,25 @@
+# ============================================================
+#  TEMPORARY CONFIG — Untuk SSL certificate pertama kali.
+#
+#  Cara pakai:
+#    1. Rename ecommerce.conf → ecommerce.conf.disabled
+#    2. Rename erp.conf → erp.conf.disabled
+#    3. Rename file ini → 00-ssl-init.conf (hapus .disabled)
+#    4. Start NGINX, jalankan ssl-init.sh
+#    5. Setelah SSL berhasil, kembalikan semua nama file
+# ============================================================
+
+server {
+    listen 80;
+    server_name serbadigitalid.com www.serbadigitalid.com pb.serbadigitalid.com
+               serba.space www.serba.space pb.serba.space;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 200 "Waiting for SSL setup...\n";
+        add_header Content-Type text/plain;
+    }
+}

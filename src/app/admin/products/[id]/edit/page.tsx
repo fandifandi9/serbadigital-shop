@@ -24,6 +24,7 @@ type ProductForm = {
   name_en: string
   description_id: string
   description_en: string
+  video_url: string
   price: string
   compare_price: string
   stock: string
@@ -56,6 +57,7 @@ const initialForm: ProductForm = {
   name_en: "",
   description_id: "",
   description_en: "",
+  video_url: "",
   price: "0",
   compare_price: "0",
   stock: "0",
@@ -247,6 +249,7 @@ export default function EditProductPage() {
           name_en: product.name_en || "",
           description_id: product.description_id || "",
           description_en: product.description_en || "",
+          video_url: String((product as Record<string, unknown>).video_url ?? "").trim(),
           price: formatNumber(String(product.price || 0)),
           compare_price: formatNumber(String(product.compare_price || 0)),
           stock: formatNumber(String(product.stock || 0)),
@@ -467,6 +470,7 @@ export default function EditProductPage() {
         name_en: form.name_en,
         description_id: form.description_id,
         description_en: form.description_en,
+        video_url: form.video_url.trim(),
         price: (() => {
           if (!useVariants) return parseNumber(form.price)
           const first = form.variants.find((v) => v.name.trim() && v.value.trim())
@@ -707,6 +711,15 @@ export default function EditProductPage() {
                   onChange={handleChange}
                   rows={4}
                   placeholder="Materials, sizing, warranty, etc."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400"
+                />
+              </AdminField>
+              <AdminField label="Video YouTube" hint="Link video YouTube produk (opsional). Contoh: https://www.youtube.com/watch?v=xxxxx atau https://youtu.be/xxxxx">
+                <input
+                  name="video_url"
+                  value={form.video_url}
+                  onChange={handleChange}
+                  placeholder="https://www.youtube.com/watch?v=..."
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400"
                 />
               </AdminField>

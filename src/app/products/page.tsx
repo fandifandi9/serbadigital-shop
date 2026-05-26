@@ -458,13 +458,12 @@ function ProductsPageContent() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] px-4 pb-24 pt-20 sm:px-6 lg:px-8">
-      <ScrollReveal>
-      <div className="mb-10">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-400">Explore Collection</p>
-        <h1 className="mt-2 text-3xl font-bold sm:text-4xl">{lang === "EN" ? "All Products" : "Semua Produk"}</h1>
+    <div className="mx-auto w-full max-w-[1680px] px-4 pb-16 pt-2 sm:px-6 sm:pt-4 lg:px-8">
+      <div className="mb-5 sm:mb-6">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-gray-400">Explore Collection</p>
+        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{lang === "EN" ? "All Products" : "Semua Produk"}</h1>
 
-        <div className="mt-6 max-w-2xl">
+        <div className="mt-4 max-w-2xl">
           <div className="relative">
             <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
@@ -474,11 +473,11 @@ function ProductsPageContent() {
                 setPage(1)
               }}
               placeholder={lang === "EN" ? "Search products, brands, categories..." : "Cari produk, brand, kategori..."}
-              className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-11 pr-4 text-sm outline-none focus:border-gray-400"
+              className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm outline-none focus:border-gray-400"
             />
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             {categoryPillRows.map((row) => (
               <button
                 key={row.value}
@@ -496,9 +495,8 @@ function ProductsPageContent() {
           </div>
         </div>
       </div>
-      </ScrollReveal>
 
-      <div className="grid gap-8 lg:grid-cols-[280px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <ScrollReveal delayMs={80} className="hidden lg:block">
         <aside>
           <ProductFiltersPanel {...filterPanelProps} />

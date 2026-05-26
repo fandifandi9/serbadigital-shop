@@ -7,6 +7,7 @@ import { pbFile } from "@/lib/pbImage"
 import { useWishlist } from "@/context/WishlistContext"
 import { useCart } from "@/context/CartContext"
 import { Heart, ShoppingCart } from "lucide-react"
+import { productUrl } from "@/lib/productSlug"
 
 type Product = {
   id: string
@@ -83,14 +84,14 @@ export default function ProfileWishlistPage() {
               const imgUrl = p.image?.[0] ? pbFile("products", p.id, p.image[0]) : "/placeholder.png"
               return (
                 <div key={p.id} className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-sm">
-                  <Link href={`/products/${p.id}`} className="block">
+                  <Link href={productUrl(p)} className="block">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={imgUrl} alt={p.name_id || p.name_en || "Produk"} className="aspect-[4/3] w-full object-cover" />
                   </Link>
 
                   <div className="p-5">
                     <div className="text-xs font-medium text-gray-500">{p.brand || p.category || "-"}</div>
-                    <Link href={`/products/${p.id}`} className="mt-2 block text-sm font-semibold text-gray-900 hover:underline">
+                    <Link href={productUrl(p)} className="mt-2 block text-sm font-semibold text-gray-900 hover:underline">
                       {p.name_id || p.name_en || "Produk"}
                     </Link>
 

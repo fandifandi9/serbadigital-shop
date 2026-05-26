@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { useApp } from "@/context/AppContext"
+import { useNavChromeOptional } from "@/context/NavChromeContext"
 import { FALLBACK_HERO_SLIDES, fetchActiveHeroSlides, type HeroDisplaySlide } from "@/lib/heroSlides"
 
 const SLIDE_MS = 6000
@@ -12,6 +13,9 @@ const OVERLAY_REVEAL_MS = 2000
 
 export default function Hero() {
   const { lang } = useApp()
+  const navChrome = useNavChromeOptional()
+  const navVisible = navChrome?.navVisible ?? true
+  const [atPageTop, setAtPageTop] = useState(true)
   const [slides, setSlides] = useState<HeroDisplaySlide[]>(FALLBACK_HERO_SLIDES)
   const [active, setActive] = useState(0)
   const [paused, setPaused] = useState(false)
@@ -29,6 +33,16 @@ export default function Hero() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    const syncTop = () => setAtPageTop(window.scrollY <= 10)
+    syncTop()
+    window.addEventListener("scroll", syncTop, { passive: true })
+    return () => window.removeEventListener("scroll", syncTop)
+  }, [])
+
+  /** Hero membesar mengisi ruang navbar hanya di atas halaman & saat navbar idle-hide */
+  const immersiveHero = atPageTop && !navVisible
 
   const nSlides = Math.max(1, slides.length)
   const safeActive = nSlides > 0 ? active % nSlides : 0
@@ -75,6 +89,9 @@ export default function Hero() {
     return () => window.clearInterval(interval)
   }, [safeActive, paused])
 
+  // Jika tidak ada slide (PB unreachable), tidak render hero sama sekali
+  if (slides.length === 0) return null
+
   const overlayTitle =
     lang === "EN"
       ? current?.titleEn || current?.titleId
@@ -101,12 +118,18 @@ export default function Hero() {
 
   return (
     <section
-      className="relative -mt-20 w-full overflow-hidden"
+      className="relative w-full overflow-hidden bg-zinc-950"
       aria-label={lang === "EN" ? "Featured products" : "Produk unggulan"}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
-      <div className="relative h-[min(72vh,720px)] min-h-[360px] w-full sm:h-[min(78vh,800px)] sm:min-h-[420px]">
+      <div
+        className={`relative w-full transition-[height] duration-300 ease-out ${
+          immersiveHero
+            ? "h-[min(100svh,860px)] min-h-[360px] sm:min-h-[420px]"
+            : "h-[min(72svh,700px)] min-h-[320px] sm:h-[min(78svh,760px)] sm:min-h-[360px]"
+        }`}
+      >
         {slides.map((slide, i) => {
           const on = i === safeActive
           const alt = lang === "EN" ? slide.altEn : slide.altId
@@ -135,9 +158,11 @@ export default function Hero() {
           )
         })}
 
-        {/* Gradasi tipis atas (navbar); gradasi bawah hanya saat teks muncul */}
+        {/* Gradasi atas — hanya saat navbar terlihat (menyatu dengan navbar transparan) */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-zinc-950/35 to-transparent"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-16 bg-gradient-to-b from-zinc-950/50 to-transparent transition-opacity duration-300 sm:h-[4.25rem] ${
+            navVisible ? "opacity-100" : "opacity-0"
+          }`}
           aria-hidden
         />
         <div
@@ -149,7 +174,7 @@ export default function Hero() {
 
         {/* Konten overlay — muncul di akhir slide */}
         <div
-          className={`hero-overlay-panel relative z-30 flex h-full flex-col justify-end px-4 pb-20 pt-24 sm:px-8 sm:pb-24 lg:px-12 ${
+          className={`hero-overlay-panel relative z-30 flex h-full flex-col justify-end px-4 pb-16 pt-8 sm:px-8 sm:pb-20 lg:px-12 ${
             showOverlay ? "hero-overlay-panel--visible" : ""
           }`}
           aria-hidden={!showOverlay}

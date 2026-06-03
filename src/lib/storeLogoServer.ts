@@ -2,7 +2,6 @@ import { BRAND_ICON_PATH } from "@/lib/siteBrand"
 import { createServerPocketBase, ensurePocketBaseAdmin } from "@/lib/pocketbaseServer"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import sharp from "sharp"
 
 export type StoreLogoFile = {
   buffer: Buffer
@@ -28,12 +27,12 @@ export async function loadStoreLogoFile(): Promise<StoreLogoFile | null> {
     const res = await fetch(url, { cache: "no-store" })
     if (!res.ok) return null
 
-    const raw = Buffer.from(await res.arrayBuffer())
-    const buffer = await sharp(raw)
-      .resize(64, 64, { fit: "contain", background: { r: 17, g: 24, b: 39, alpha: 1 } })
-      .png()
-      .toBuffer()
-    return { buffer, contentType: "image/png" }
+    const contentType = String(res.headers.get("content-type") || "image/png").toLowerCase()
+    const buffer = Buffer.from(await res.arrayBuffer())
+    return {
+      buffer,
+      contentType: contentType.includes("image/") ? contentType : "image/png",
+    }
   } catch {
     return null
   }

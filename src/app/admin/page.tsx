@@ -82,7 +82,7 @@ export default function AdminDashboardPage() {
                 !a.is_read &&
                 String(a.link || "")
                   .toLowerCase()
-                  .includes("distributor"),
+                  .includes("admin/b2b"),
             ).length,
           )
         } catch {
@@ -124,9 +124,9 @@ export default function AdminDashboardPage() {
       box: "bg-violet-50 text-violet-700",
     },
     {
-      href: "/admin/distributor",
+      href: "/admin/b2b",
       count: distributorPending,
-      title: "Pendaftaran Distributor",
+      title: "Pengajuan Mitra B2B",
       sub: "Menunggu persetujuan",
       icon: UserPlus,
       box: "bg-sky-50 text-sky-700",

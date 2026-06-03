@@ -23,6 +23,7 @@ import {
   ImageIcon,
   LayoutDashboard,
   LogOut,
+  Mail,
   MessageSquare,
   Package,
   PanelLeft,
@@ -46,13 +47,14 @@ const mainMenu: MenuItem[] = [
   { name: "Pesanan", href: "/admin/orders", icon: ShoppingCart },
   { name: "Ongkir", href: "/admin/shipping", icon: Truck },
   { name: "Affiliate", href: "/admin/affiliate", icon: Store },
-  { name: "Distributor", href: "/admin/distributor", icon: Package },
+  { name: "Mitra B2B", href: "/admin/b2b", icon: Package },
   { name: "Pelanggan", href: "/admin/customers", icon: Users },
   { name: "Laporan", href: "/admin/reports", icon: BarChart3 },
   { name: "Ulasan", href: "/admin/reviews", icon: MessageSquare },
   { name: "Diskusi", href: "/admin/discussions", icon: MessageSquare },
   { name: "Voucher", href: "/admin/vouchers", icon: TicketPercent },
   { name: "Notifikasi user", href: "/admin/notifications", icon: Bell },
+  { name: "Email", href: "/admin/email", icon: Mail },
 ]
 
 const settingsChildren: MenuItem[] = [

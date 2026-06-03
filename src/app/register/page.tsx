@@ -120,13 +120,24 @@ function RegisterPageContent() {
         }
       }
 
-      await pb.collection("users").create({
+      const newUser = await pb.collection("users").create({
         name: trimmedName,
         email: trimmedEmail,
         password,
         passwordConfirm: confirmPassword,
         role: "customer",
       })
+
+      // Send verification email
+      try {
+        await fetch("/api/auth/send-verification", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: newUser.id }),
+        })
+      } catch {
+        // Non-critical: user can resend later
+      }
 
       const auth = await pb.collection("users").authWithPassword(trimmedEmail, password)
       const role = auth.record.role
@@ -146,12 +157,12 @@ function RegisterPageContent() {
 
       setToast({
         type: "success",
-        message: en ? "Registration successful!" : "Pendaftaran berhasil!",
+        message: en
+          ? "Registration successful! Please check your email to verify."
+          : "Pendaftaran berhasil! Cek email untuk verifikasi.",
       })
-      completeStorefrontAuthRedirect(router, role, {
-        preferAffiliateDashboard: true,
-        newAccount: true,
-      })
+
+      router.push("/verify-pending")
     } catch (err) {
       const msg = String((err as { message?: string })?.message || "")
       if (/unique|already|exists/i.test(msg)) {

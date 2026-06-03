@@ -1,6 +1,6 @@
 /* Minimal service worker — enables PWA install & light offline shell */
-const CACHE = "serbadigital-pwa-v1"
-const PRECACHE = ["/", "/products", "/manifest.webmanifest", "/icons/icon.svg"]
+const CACHE = "serbadigital-pwa-v3"
+const PRECACHE = ["/", "/products", "/manifest.webmanifest", "/api/favicon"]
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

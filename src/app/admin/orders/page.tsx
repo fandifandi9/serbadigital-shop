@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { pb } from "@/lib/pocketbase"
-import { Eye, Printer, Truck } from "lucide-react"
+import { Download, Eye, Printer, Truck } from "lucide-react"
 import type { Expedition } from "@/lib/expeditions"
 import { buildTrackingUrl } from "@/lib/expeditions"
 import { createUserNotification } from "@/lib/notifications"
@@ -125,6 +125,11 @@ export default function AdminOrdersPage() {
   const [debugInfo, setDebugInfo] = useState<string | null>(null)
   const [search, setSearch] = useState(() => searchParams.get("search")?.trim() || "")
   const [filterStatus, setFilterStatus] = useState<OrderStatus | "all">("all")
+  const [filterYear, setFilterYear] = useState<string>("all")
+  const [filterMonth, setFilterMonth] = useState<string>("all")
+  const [dateFrom, setDateFrom] = useState("")
+  const [dateTo, setDateTo] = useState("")
+  const [exporting, setExporting] = useState(false)
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null)
   const [updateOrder, setUpdateOrder] = useState<AdminOrder | null>(null)
   const [resi, setResi] = useState("")
@@ -244,6 +249,26 @@ export default function AdminOrdersPage() {
 
   const formatDate = (date: string) => new Date(date).toLocaleString("id-ID")
   const formatShippingService = (service?: string) => (service ? service.replaceAll("_", " ") : "-")
+  const formatDateInput = (date: Date) => {
+    const y = date.getFullYear()
+    const m = String(date.getMonth() + 1).padStart(2, "0")
+    const d = String(date.getDate()).padStart(2, "0")
+    return `${y}-${m}-${d}`
+  }
+  const parseDateStart = (value: string) => {
+    if (!value) return null
+    const d = new Date(`${value}T00:00:00`)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const parseDateEnd = (value: string) => {
+    if (!value) return null
+    const d = new Date(`${value}T23:59:59.999`)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const escapeExcelCell = (value: string) => {
+    if (/^[=+\-@]/.test(value)) return `'${value}`
+    return value
+  }
 
   const getServiceLabel = (order: AdminOrder) => formatShippingService(order.service)
   const getCourierLabel = (order: AdminOrder) =>
@@ -451,14 +476,200 @@ export default function AdminOrdersPage() {
   const authRole = authRecord?.role ?? authModel?.role ?? "-"
   const authUserId = authRecord?.id ?? authModel?.id ?? "-"
 
-  const filtered = orders
-    .filter((order) =>
-      `${order.name || ""} ${order.email || ""} ${order.id}`.toLowerCase().includes(search.toLowerCase())
-    )
-    .filter((order) => {
-      if (filterStatus === "all") return true
-      return order.status === filterStatus
-    })
+  const availableYears = useMemo(() => {
+    const years = new Set<string>()
+    for (const order of orders) {
+      const d = new Date(order.created)
+      if (!Number.isNaN(d.getTime())) years.add(String(d.getFullYear()))
+    }
+    return Array.from(years).sort((a, b) => Number(b) - Number(a))
+  }, [orders])
+
+  const filtered = orders.filter((order) => {
+    const matchSearch = `${order.name || ""} ${order.email || ""} ${order.id}`
+      .toLowerCase()
+      .includes(search.toLowerCase())
+    if (!matchSearch) return false
+
+    if (filterStatus !== "all" && order.status !== filterStatus) return false
+
+    const createdAt = new Date(order.created)
+    if (Number.isNaN(createdAt.getTime())) return false
+
+    if (filterYear !== "all" && createdAt.getFullYear() !== Number(filterYear)) return false
+    if (filterMonth !== "all" && createdAt.getMonth() + 1 !== Number(filterMonth)) return false
+
+    const from = parseDateStart(dateFrom)
+    if (from && createdAt < from) return false
+
+    const to = parseDateEnd(dateTo)
+    if (to && createdAt > to) return false
+
+    return true
+  })
+
+  const handleExportExcel = async () => {
+    if (filtered.length === 0) {
+      alert("Tidak ada data pesanan sesuai filter untuk diexport.")
+      return
+    }
+
+    setExporting(true)
+    try {
+      const ExcelJS = await import("exceljs")
+      const exportAt = new Date()
+      const idDate = exportAt.toLocaleString("sv-SE").replace(" ", "_").replaceAll(":", "-")
+
+      const itemRowsByOrder = filtered.map((order) => ({ order, items: parseItems(order.items) }))
+
+      const missingProductIds = new Set<string>()
+      for (const row of itemRowsByOrder) {
+        for (const item of row.items) {
+          if (!item.sku && item.product_id?.trim()) missingProductIds.add(item.product_id.trim())
+        }
+      }
+
+      const skuByProductId: Record<string, string> = {}
+      if (missingProductIds.size > 0) {
+        const products = await Promise.all(
+          Array.from(missingProductIds).map((id) =>
+            pb.collection("products").getOne<{ id: string; sku?: string }>(id, { fields: "id,sku" }),
+          ),
+        )
+        for (const p of products) {
+          skuByProductId[p.id] = p.sku || "-"
+        }
+      }
+
+      const orderSheetRows = filtered.map((order, idx) => {
+        const addressFull = [order.address, order.city, order.province, order.postal_code]
+          .map((x) => String(x || "").trim())
+          .filter(Boolean)
+          .join(", ")
+        return {
+          No: idx + 1,
+          "Invoice / Order ID": escapeExcelCell(formatInvoice(order)),
+          "Tanggal Pesan": formatDate(order.created),
+          "Status Pesanan": order.status || "-",
+          "Status Pembayaran": order.payment_status || "-",
+          Pembeli: escapeExcelCell(order.name || "-"),
+          Email: escapeExcelCell(order.email || "-"),
+          Telepon: escapeExcelCell(order.phone || "-"),
+          "Alamat Lengkap Pengiriman": escapeExcelCell(addressFull || "-"),
+          Kurir: escapeExcelCell(getCourierLabel(order)),
+          Layanan: escapeExcelCell(getServiceLabel(order)),
+          Resi: escapeExcelCell(order.tracking_number || "-"),
+          "Metode Bayar": escapeExcelCell(order.payment_method || "-"),
+          "Subtotal Barang": Number(order.subtotal) || 0,
+          Ongkir: Number(order.shipping_cost) || 0,
+          "Kode Unik": Number(order.unique_code) || 0,
+          "Total Akhir": Number(order.total) || 0,
+          "Catatan Pembeli": escapeExcelCell(order.buyer_note || "-"),
+          "Catatan Admin": escapeExcelCell(order.note || "-"),
+        }
+      })
+
+      const itemSheetRows = itemRowsByOrder.flatMap(({ order, items }) => {
+        if (items.length === 0) {
+          return [
+            {
+              "Invoice / Order ID": escapeExcelCell(formatInvoice(order)),
+              "Tanggal Pesan": formatDate(order.created),
+              Pembeli: escapeExcelCell(order.name || "-"),
+              "Nama Produk": "-",
+              SKU: "-",
+              Qty: 0,
+              "Harga Satuan": 0,
+              Subtotal: 0,
+            },
+          ]
+        }
+        return items.map((item) => {
+          const qty = Number(item.quantity) || 0
+          const unitPrice = Number(item.price) || 0
+          const resolvedSku =
+            String(item.sku || "").trim() ||
+            (item.product_id ? skuByProductId[item.product_id] : undefined) ||
+            "-"
+          return {
+            "Invoice / Order ID": escapeExcelCell(formatInvoice(order)),
+            "Tanggal Pesan": formatDate(order.created),
+            Pembeli: escapeExcelCell(order.name || "-"),
+            "Nama Produk": escapeExcelCell(item.name || "-"),
+            SKU: escapeExcelCell(resolvedSku),
+            Qty: qty,
+            "Harga Satuan": unitPrice,
+            Subtotal: qty * unitPrice,
+          }
+        })
+      })
+
+      const wb = new ExcelJS.Workbook()
+      wb.creator = "SERBADIGITAL.ID"
+      wb.created = new Date()
+
+      const wsOrder = wb.addWorksheet("Penjualan")
+      wsOrder.columns = [
+        { header: "No", key: "No", width: 6 },
+        { header: "Invoice / Order ID", key: "Invoice / Order ID", width: 24 },
+        { header: "Tanggal Pesan", key: "Tanggal Pesan", width: 22 },
+        { header: "Status Pesanan", key: "Status Pesanan", width: 16 },
+        { header: "Status Pembayaran", key: "Status Pembayaran", width: 18 },
+        { header: "Pembeli", key: "Pembeli", width: 22 },
+        { header: "Email", key: "Email", width: 28 },
+        { header: "Telepon", key: "Telepon", width: 18 },
+        { header: "Alamat Lengkap Pengiriman", key: "Alamat Lengkap Pengiriman", width: 52 },
+        { header: "Kurir", key: "Kurir", width: 16 },
+        { header: "Layanan", key: "Layanan", width: 18 },
+        { header: "Resi", key: "Resi", width: 20 },
+        { header: "Metode Bayar", key: "Metode Bayar", width: 16 },
+        { header: "Subtotal Barang", key: "Subtotal Barang", width: 15 },
+        { header: "Ongkir", key: "Ongkir", width: 12 },
+        { header: "Kode Unik", key: "Kode Unik", width: 12 },
+        { header: "Total Akhir", key: "Total Akhir", width: 15 },
+        { header: "Catatan Pembeli", key: "Catatan Pembeli", width: 28 },
+        { header: "Catatan Admin", key: "Catatan Admin", width: 28 },
+      ]
+      wsOrder.addRows(orderSheetRows)
+
+      const wsItems = wb.addWorksheet("Item Pesanan")
+      wsItems.columns = [
+        { header: "Invoice / Order ID", key: "Invoice / Order ID", width: 24 },
+        { header: "Tanggal Pesan", key: "Tanggal Pesan", width: 22 },
+        { header: "Pembeli", key: "Pembeli", width: 22 },
+        { header: "Nama Produk", key: "Nama Produk", width: 42 },
+        { header: "SKU", key: "SKU", width: 20 },
+        { header: "Qty", key: "Qty", width: 8 },
+        { header: "Harga Satuan", key: "Harga Satuan", width: 14 },
+        { header: "Subtotal", key: "Subtotal", width: 14 },
+      ]
+      wsItems.addRows(itemSheetRows)
+
+      for (const ws of [wsOrder, wsItems]) {
+        const header = ws.getRow(1)
+        header.font = { bold: true }
+        header.alignment = { vertical: "middle", horizontal: "left" }
+      }
+
+      const buffer = await wb.xlsx.writeBuffer()
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `penjualan_${idDate}.xlsx`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      console.error("EXPORT EXCEL ERROR:", err)
+      alert("Export Excel gagal. Coba lagi.")
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const countStatus = (status: OrderStatus | "all") => {
     if (status === "all") return orders.length
@@ -605,6 +816,26 @@ export default function AdminOrdersPage() {
           link: `/orders/${updateOrder.id}`,
         })
       }
+
+      const emailAction = shippingStatus === "shipped" ? "order-shipped"
+        : shippingStatus === "completed" ? "order-delivered"
+        : null
+      if (emailAction) {
+        void fetch("/api/email/send-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: updateOrder.id,
+            action: emailAction,
+            extra: {
+              courierName: expeditionToUse?.name || "",
+              trackingNumber: resi.trim(),
+              trackingUrl: nextTrackingUrl,
+            },
+          }),
+        }).catch(() => {})
+      }
+
       if (shippingStatus === "completed") {
         await applyOrderCompletionEffects(updateOrder.id)
       }
@@ -675,6 +906,12 @@ export default function AdminOrdersPage() {
         })
       }
 
+      void fetch("/api/email/send-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: order.id, action: "payment-received" }),
+      }).catch(() => {})
+
       alert("Pembayaran dikonfirmasi")
       setSelectedOrder(null)
       await loadOrders()
@@ -721,6 +958,96 @@ export default function AdminOrdersPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <label className="mb-1 block text-xs text-gray-500">Tahun</label>
+            <select
+              value={filterYear}
+              onChange={(e) => setFilterYear(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+            >
+              <option value="all">Semua Tahun</option>
+              {availableYears.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-gray-500">Bulan</label>
+            <select
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+            >
+              <option value="all">Semua Bulan</option>
+              {Array.from({ length: 12 }).map((_, index) => {
+                const month = index + 1
+                return (
+                  <option key={month} value={String(month)}>
+                    {new Date(2026, index, 1).toLocaleString("id-ID", { month: "long" })}
+                  </option>
+                )
+              })}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-gray-500">Dari tanggal</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-gray-500">Sampai tanggal</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFilterYear("all")
+              setFilterMonth("all")
+              setDateFrom("")
+              setDateTo("")
+            }}
+            className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50"
+          >
+            Reset tanggal
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date()
+              const firstDay = new Date(now.getFullYear(), now.getMonth(), 1)
+              const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+              setDateFrom(formatDateInput(firstDay))
+              setDateTo(formatDateInput(lastDay))
+              setFilterYear(String(now.getFullYear()))
+              setFilterMonth(String(now.getMonth() + 1))
+            }}
+            className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50"
+          >
+            Bulan ini
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportExcel()}
+            disabled={exporting || filtered.length === 0}
+            className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download size={16} />
+            {exporting ? "Menyiapkan Excel..." : `Export Excel (${filtered.length})`}
+          </button>
+        </div>
 
         {!loadError && orders.length === 0 && (
           <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">

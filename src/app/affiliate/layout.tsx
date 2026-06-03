@@ -41,6 +41,10 @@ export default function AffiliateLayout({ children }: { children: React.ReactNod
       setChecked(true)
 
       const role = String(user.role || "").toLowerCase()
+      if (role === "reseller") {
+        router.replace("/b2b/catalog")
+        return
+      }
       if (!prof && !pending && role !== "affiliate" && !isApplyPage) {
         router.replace("/affiliate/apply")
         return

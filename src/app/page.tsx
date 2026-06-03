@@ -13,9 +13,8 @@ import { useEffect, useState } from "react"
 import { pb } from "@/lib/pocketbase"
 import { pbFile } from "@/lib/pbImage"
 import Link from "next/link"
-import { MessageCircle, Star } from "lucide-react"
+import { Star } from "lucide-react"
 import { useApp } from "@/context/AppContext"
-import { askWhatsAppAboutProduct } from "@/lib/whatsappStorefront"
 import { productUrl } from "@/lib/productSlug"
 
 export default function Home() {
@@ -104,7 +103,7 @@ export default function Home() {
                       loading="lazy"
                       decoding="async"
                       alt=""
-                      className="h-40 w-full cursor-pointer rounded-lg object-cover"
+                      className="aspect-square w-full cursor-pointer rounded-lg bg-gray-50 object-contain p-2"
                     />
 
                     <div className="mt-3 line-clamp-2 font-semibold text-gray-900">{name}</div>
@@ -124,25 +123,6 @@ export default function Home() {
                     <div className="font-bold text-black">Rp {price.toLocaleString("id-ID")}</div>
                   </Link>
 
-                  <button
-                    type="button"
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 transition hover:bg-sky-100"
-                    onClick={() => {
-                      askWhatsAppAboutProduct(
-                        {
-                          product_id: p.id,
-                          product_name: name || (lang === "EN" ? "Product" : "Produk"),
-                          product_link: productUrl(p),
-                          product_image_url: thumbUrl,
-                          product_price: price,
-                        },
-                        lang,
-                      )
-                    }}
-                  >
-                    <MessageCircle className="h-4 w-4 shrink-0" />
-                    {lang === "EN" ? "Ask via WhatsApp" : "Tanya via WhatsApp"}
-                  </button>
                 </div>
                 </ScrollReveal>
               )

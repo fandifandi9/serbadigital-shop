@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import DOMPurify from "dompurify"
 import { useApp } from "@/context/AppContext"
 import { pb } from "@/lib/pocketbase"
 import {
@@ -57,6 +58,15 @@ export default function AffiliateTermsPage() {
   const alreadyAccepted =
     profile?.payout_terms_status === "accepted" &&
     (profile.payout_terms_version ?? 0) >= (terms.version ?? 1)
+  const sanitizedTermsHtml = useMemo(
+    () =>
+      DOMPurify.sanitize(terms.content || "", {
+        USE_PROFILES: { html: true },
+        FORBID_TAGS: ["script", "iframe", "object", "embed", "style"],
+        FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover"],
+      }),
+    [terms.content],
+  )
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -80,7 +90,7 @@ export default function AffiliateTermsPage() {
         </ul>
         <div
           className="prose prose-sm max-w-none text-gray-700"
-          dangerouslySetInnerHTML={{ __html: terms.content || "" }}
+          dangerouslySetInnerHTML={{ __html: sanitizedTermsHtml }}
         />
       </div>
 

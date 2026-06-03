@@ -32,6 +32,7 @@ export default function AffiliateApplyPage() {
   const [step, setStep] = useState<RegisterStep>("terms")
   const [loading, setLoading] = useState(false)
   const [accountState, setAccountState] = useState<"form" | "pending" | "approved" | "rejected">("form")
+  const [b2bConflict, setB2bConflict] = useState("")
   const [commissionHighlight, setCommissionHighlight] = useState("8%")
   const [productCount, setProductCount] = useState(100)
   const [payoutLabel, setPayoutLabel] = useState("")
@@ -58,6 +59,21 @@ export default function AffiliateApplyPage() {
     if (!ready || !user) return
 
     const check = async () => {
+      const auth = pocketBaseAuthorizationHeader()
+      if (auth) {
+        const res = await fetch("/api/b2b/partner-check", { headers: { Authorization: auth } })
+        if (res.ok) {
+          const data = (await res.json()) as { conflict?: string }
+          if (data.conflict === "b2b") {
+            setB2bConflict(
+              en
+                ? "This account is a B2B partner. Affiliate registration is not available on the same account."
+                : "Akun ini terdaftar sebagai Mitra B2B. Pendaftaran Affiliate tidak tersedia pada akun yang sama.",
+            )
+          }
+        }
+      }
+
       const [profile, pending, all, rules, terms] = await Promise.all([
         fetchAffiliateProfileByUser(user.id),
         fetchPendingApplication(user.id),
@@ -92,7 +108,7 @@ export default function AffiliateApplyPage() {
     void check()
   }, [ready, user, en])
 
-  const canApply = accountState === "form" || accountState === "rejected"
+  const canApply = !b2bConflict && (accountState === "form" || accountState === "rejected")
 
   const formInitial = useMemo(
     (): Partial<AffiliateApplyFormValues> => ({
@@ -142,6 +158,17 @@ export default function AffiliateApplyPage() {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-sm text-gray-500">
         {en ? "Loading..." : "Memuat..."}
+      </div>
+    )
+  }
+
+  if (b2bConflict) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <p className="text-sm text-red-600">{b2bConflict}</p>
+        <Link href="/b2b/catalog" className="mt-6 inline-block text-sm font-semibold text-gray-900 underline">
+          {en ? "Go to B2B portal" : "Ke portal Mitra B2B"}
+        </Link>
       </div>
     )
   }

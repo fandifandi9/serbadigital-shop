@@ -109,7 +109,10 @@ export default function LoginModal() {
         <div className="mb-4 text-right">
           <button
             type="button"
-            onClick={() => alert("Fitur reset password nanti kita buat")}
+            onClick={() => {
+              setShowLogin(false)
+              router.push("/forgot-password")
+            }}
             className="text-xs text-gray-500 hover:text-black"
           >
             Lupa password?

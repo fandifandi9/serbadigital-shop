@@ -80,6 +80,11 @@ export function completeStorefrontAuthRedirect(
     return
   }
 
+  if (role === "reseller") {
+    go(router, "/b2b/catalog")
+    return
+  }
+
   router.replace("/")
 }
 

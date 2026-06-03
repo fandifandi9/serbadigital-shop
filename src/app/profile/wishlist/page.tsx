@@ -86,7 +86,7 @@ export default function ProfileWishlistPage() {
                 <div key={p.id} className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-sm">
                   <Link href={productUrl(p)} className="block">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={imgUrl} alt={p.name_id || p.name_en || "Produk"} className="aspect-[4/3] w-full object-cover" />
+                    <img src={imgUrl} alt={p.name_id || p.name_en || "Produk"} className="aspect-square w-full bg-gray-50 object-contain p-2" />
                   </Link>
 
                   <div className="p-5">

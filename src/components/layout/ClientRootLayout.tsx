@@ -21,9 +21,11 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
   const isAdmin = pathname.startsWith("/admin")
   const isCheckout = pathname.startsWith("/checkout")
   const isPrint = pathname.startsWith("/print")
+  const isB2bPortalPage =
+    pathname.startsWith("/b2b/catalog") || pathname.startsWith("/b2b/pending")
   const isProductDetail = /^\/products\/[^/]+$/.test(pathname)
   const isHome = pathname === "/"
-  const showNavbar = !isAdmin && !isProductDetail && !isPrint
+  const showNavbar = !isAdmin && !isProductDetail && !isPrint && !isB2bPortalPage
   const showPwa = !isAdmin && !isPrint
 
   const mainTopPad =
@@ -31,9 +33,9 @@ export default function ClientRootLayout({ children }: { children: React.ReactNo
 
   return (
     <>
-      <StoreFavicon />
       {showPwa ? <PwaServiceWorkerRegister /> : null}
       <StoreIdentityProvider>
+        <StoreFavicon />
         <AppProvider>
           <AffiliateRefCaptureBoundary />
           <CartProvider>

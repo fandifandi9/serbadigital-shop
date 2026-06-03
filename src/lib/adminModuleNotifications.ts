@@ -13,7 +13,7 @@ export type AdminNotifyModule = "orders" | "affiliate" | "distributor" | "discus
 const MODULE_HREFS: Record<AdminNotifyModule, string> = {
   orders: "/admin/orders",
   affiliate: "/admin/affiliate",
-  distributor: "/admin/distributor",
+  distributor: "/admin/b2b",
   discussions: "/admin/discussions",
 }
 

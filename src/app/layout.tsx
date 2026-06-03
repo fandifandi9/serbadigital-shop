@@ -39,8 +39,8 @@ export const metadata: Metadata = {
     title: BRAND_SHORT,
   },
   icons: {
-    icon: [{ url: "/api/favicon", type: "image/png" }],
-    apple: [{ url: "/api/favicon", type: "image/png" }],
+    icon: [{ url: "/api/favicon" }],
+    apple: [{ url: "/api/favicon" }],
     shortcut: ["/api/favicon"],
   },
   openGraph: {

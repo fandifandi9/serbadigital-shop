@@ -3,6 +3,7 @@ import { verifyAdminBearer } from "@/lib/adminApiAuth"
 import { createServerPocketBase, ensurePocketBaseAdmin } from "@/lib/pocketbaseServer"
 import { getWhatsAppConnectionState, isWhatsAppBridgeConfigured, sendWhatsAppText } from "@/lib/whatsappBridge"
 import { expandProductLinksForWhatsApp } from "@/lib/productShareLinks"
+import { resolveDiscussionWhatsAppPhone } from "@/lib/whatsappInbox"
 
 export const runtime = "nodejs"
 
@@ -43,7 +44,13 @@ export async function POST(req: Request) {
     }
     try {
       const row = await pb.collection("product_discussions").getOne(body.discussionId)
-      phone = resolveDiscussionWhatsAppPhone(row)
+      phone = resolveDiscussionWhatsAppPhone(
+        row as unknown as {
+          guest_contact_value?: string
+          guest_contact_method?: string
+          user_id?: string
+        },
+      )
     } catch {
       return NextResponse.json({ error: "Thread diskusi tidak ditemukan" }, { status: 404 })
     }

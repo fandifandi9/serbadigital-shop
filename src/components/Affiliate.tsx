@@ -118,14 +118,14 @@ export default function Affiliate() {
             </ul>
 
             <Link
-              href="/affiliate/apply"
+              href="/b2b/apply"
               className="block w-full rounded-xl bg-white py-3 text-center text-sm font-semibold text-black transition hover:opacity-90"
             >
-              {en ? "Join Reseller →" : "Gabung Reseller →"}
+              {en ? "Join B2B Partner →" : "Gabung Mitra B2B →"}
             </Link>
 
             <p className="mt-3 text-center text-xs text-gray-400">
-              {en ? "Same application form (coming soon)" : "Form pengajuan sama (segera)"}
+              {en ? "Separate from Affiliate — tier pricing by admin" : "Terpisah dari Affiliate — harga per tier dari admin"}
             </p>
           </div>
         </div>

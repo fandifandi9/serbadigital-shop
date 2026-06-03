@@ -6,6 +6,8 @@ import { ADMIN_ACTIVITY_COLLECTION } from "@/lib/adminActivity"
 const PB_URL = process.env.NEXT_PUBLIC_POCKETBASE_URL || "http://127.0.0.1:8090"
 const PB_ADMIN_EMAIL = process.env.POCKETBASE_ADMIN_EMAIL || ""
 const PB_ADMIN_PASSWORD = process.env.POCKETBASE_ADMIN_PASSWORD || ""
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024
+const ALLOWED_PROOF_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -16,7 +18,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const userPb = new PocketBase(PB_URL)
     userPb.authStore.save(authHeader.replace(/^Bearer\s+/i, "").trim())
-    await userPb.collection("users").authRefresh()
+    try {
+      await userPb.collection("users").authRefresh()
+    } catch {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
 
     const userId = String(userPb.authStore.model?.id || "").trim()
     if (!userId) {
@@ -53,6 +59,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const file = form.get("payment_proof")
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "File bukti pembayaran wajib diupload" }, { status: 400 })
+    }
+    const fileType = String(file.type || "").toLowerCase()
+    if (!ALLOWED_PROOF_TYPES.has(fileType)) {
+      return NextResponse.json(
+        { error: "Format file tidak didukung. Gunakan JPG, PNG, atau WEBP." },
+        { status: 400 },
+      )
+    }
+    if (file.size <= 0 || file.size > MAX_PROOF_SIZE_BYTES) {
+      return NextResponse.json(
+        { error: "Ukuran file tidak valid. Maksimal 5MB." },
+        { status: 400 },
+      )
     }
 
     if (!PB_ADMIN_EMAIL || !PB_ADMIN_PASSWORD) {

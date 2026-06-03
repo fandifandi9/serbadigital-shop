@@ -1071,6 +1071,13 @@ export default function CheckoutClient() {
           ref_id: order.id,
         });
 
+        // Send order confirmation email
+        void fetch("/api/email/send-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId: order.id, action: "order-confirmation" }),
+        }).catch(() => {});
+
         setCheckoutLocked(true);
         removeSelected();
         finalizeAffiliateAttribution();
@@ -1164,6 +1171,12 @@ export default function CheckoutClient() {
             ref_id: order.id,
           });
 
+          void fetch("/api/email/send-order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orderId: order.id, action: "order-confirmation" }),
+          }).catch(() => {});
+
           setCheckoutLocked(true);
           removeSelected();
           finalizeAffiliateAttribution();
@@ -1230,6 +1243,12 @@ export default function CheckoutClient() {
             link: "/admin/orders",
             ref_id: order.id,
           });
+
+          void fetch("/api/email/send-order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orderId: order.id, action: "order-confirmation" }),
+          }).catch(() => {});
 
           setCheckoutLocked(true);
           removeSelected();

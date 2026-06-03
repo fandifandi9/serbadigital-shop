@@ -335,15 +335,12 @@ export default function AdminProducts() {
           </div>
 
           {filteredProducts.map((item) => {
-            const hasDiscount =
-              item.compare_price && item.compare_price > item.price
+            const price = Number(item.price) || 0
+            const compare = Number(item.compare_price) || 0
+            const hasDiscount = compare > price && price > 0
 
             const discount = hasDiscount
-              ? Math.round(
-                  ((item.compare_price - item.price) /
-                    item.compare_price) *
-                    100
-                )
+              ? Math.round(((compare - price) / compare) * 100)
               : 0
 
             const imageUrl =

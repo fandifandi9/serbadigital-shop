@@ -10,7 +10,9 @@ export async function GET() {
   return new Response(new Uint8Array(file.buffer), {
     headers: {
       "Content-Type": file.contentType,
-      "Cache-Control": "public, max-age=120, stale-while-revalidate=300",
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
     },
   })
 }

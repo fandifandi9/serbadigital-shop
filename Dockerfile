@@ -15,6 +15,11 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# NEXT_PUBLIC_* harus ada saat build agar sitemap/robots/metadata tidak memakai localhost.
+ARG NEXT_PUBLIC_APP_URL=https://serbadigitalid.com
+ARG NEXT_PUBLIC_POCKETBASE_URL=https://pb.serbadigitalid.com
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+ENV NEXT_PUBLIC_POCKETBASE_URL=$NEXT_PUBLIC_POCKETBASE_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

@@ -9,11 +9,11 @@ export const getPaymentMode = async (): Promise<"manual" | "gateway"> => {
       .collection("settings")
       .getOne("dzww8nc3fs1irs4")
 
-    console.log("SETTINGS:", settings) // optional debug
-
     return settings.payment_mode === "gateway" ? "gateway" : "manual"
   } catch (err) {
-    console.log("⚠️ fallback ke manual:", err)
+    if (process.env.NODE_ENV === "development") {
+      console.warn("getPaymentMode fallback ke manual:", err)
+    }
     return "manual"
   }
 }

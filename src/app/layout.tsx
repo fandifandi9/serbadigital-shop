@@ -6,6 +6,7 @@ import {
   BRAND_ICON_PATH,
   BRAND_NAME,
   BRAND_SHORT,
+  absoluteUrl,
   siteUrl,
 } from "@/lib/siteBrand"
 import { organizationJsonLd, websiteSearchJsonLd } from "@/lib/seoJsonLd"
@@ -49,13 +50,16 @@ export const metadata: Metadata = {
     siteName: BRAND_NAME,
     title: BRAND_NAME,
     description: BRAND_DESCRIPTION,
-    images: [{ url: BRAND_ICON_PATH, alt: BRAND_NAME }],
+    images: [{ url: absoluteUrl(BRAND_ICON_PATH), alt: BRAND_NAME }],
   },
   twitter: {
     card: "summary_large_image",
     title: BRAND_NAME,
     description: BRAND_DESCRIPTION,
-    images: [BRAND_ICON_PATH],
+    images: [absoluteUrl(BRAND_ICON_PATH)],
+  },
+  alternates: {
+    canonical: siteUrl(),
   },
   formatDetection: {
     telephone: false,

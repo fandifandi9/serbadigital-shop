@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import PocketBase from "pocketbase"
 import { tryRecordAffiliateCommissionsForOrder } from "@/lib/affiliateCommissions"
 import { ADMIN_ACTIVITY_COLLECTION } from "@/lib/adminActivity"
-
-const PB_URL = process.env.NEXT_PUBLIC_POCKETBASE_URL || "http://127.0.0.1:8090"
-const PB_ADMIN_EMAIL = process.env.POCKETBASE_ADMIN_EMAIL || ""
-const PB_ADMIN_PASSWORD = process.env.POCKETBASE_ADMIN_PASSWORD || ""
+import {
+  createServerPocketBase,
+  ensurePocketBaseAdmin,
+  PB_URL_SERVER,
+} from "@/lib/pocketbaseServer"
 const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024
 const ALLOWED_PROOF_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
 
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const userPb = new PocketBase(PB_URL)
+    const userPb = new PocketBase(PB_URL_SERVER)
     userPb.authStore.save(authHeader.replace(/^Bearer\s+/i, "").trim())
     try {
       await userPb.collection("users").authRefresh()
@@ -74,12 +75,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       )
     }
 
-    if (!PB_ADMIN_EMAIL || !PB_ADMIN_PASSWORD) {
+    const adminPb = createServerPocketBase()
+    if (!(await ensurePocketBaseAdmin(adminPb))) {
       return NextResponse.json({ error: "Konfigurasi admin PocketBase belum diisi" }, { status: 500 })
     }
-
-    const adminPb = new PocketBase(PB_URL)
-    await adminPb.collection("_superusers").authWithPassword(PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD)
 
     const payload = new FormData()
     payload.append("payment_proof", file)

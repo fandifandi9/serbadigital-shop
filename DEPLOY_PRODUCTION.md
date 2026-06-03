@@ -15,7 +15,8 @@ Checklist ini untuk go-live aman dan cepat untuk project `serbadigital`.
 
 Gunakan `.env.production.example` sebagai acuan, lalu isi di platform deploy (Vercel/Render/VM), **jangan commit secret**.
 
-- [ ] `NEXT_PUBLIC_APP_URL` = domain production (contoh `https://serbadigitalid.com`)
+- [ ] `NEXT_PUBLIC_APP_URL` = domain production (contoh `https://serbadigitalid.com`) — **wajib saat Docker/build**, agar `sitemap.xml` dan `robots.txt` tidak memuat `localhost:3000`
+- [ ] Setelah deploy, cek `https://serbadigitalid.com/sitemap.xml` dan `https://serbadigitalid.com/robots.txt` (harus menunjuk domain production)
 - [ ] `NEXT_PUBLIC_POCKETBASE_URL` = URL PocketBase production (contoh `https://pb.serbadigitalid.com`)
 - [ ] `POCKETBASE_URL` dan `PB_URL_SERVER` — isi sama dengan URL PB production agar lokal & VPS identik
 - [ ] `POCKETBASE_ADMIN_EMAIL`

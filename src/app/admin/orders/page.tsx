@@ -793,12 +793,7 @@ export default function AdminOrdersPage() {
 
     const template = expeditionToUse?.tracking_url_template?.trim() || ""
 
-    console.log("DEBUG TEMPLATE:", template)
-    console.log("DEBUG RESI:", resi)
-
     const nextTrackingUrl = template && resi.trim() ? buildTrackingUrl(template, resi.trim()) : ""
-
-    console.log("DEBUG FINAL URL:", nextTrackingUrl)
 
     try {
       await pb.collection("orders").update(updateOrder.id, {
@@ -946,11 +941,11 @@ export default function AdminOrdersPage() {
           </div>
         )}
 
-        {debugInfo && (
+        {process.env.NODE_ENV === "development" && debugInfo ? (
           <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
             {debugInfo}
           </div>
-        )}
+        ) : null}
 
         <input
           placeholder="Cari nama, email, atau ID order..."

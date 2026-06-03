@@ -1,4 +1,4 @@
-import { siteUrl } from "@/lib/siteBrand"
+import { absoluteUrl, BRAND_ICON_PATH, siteUrl } from "@/lib/siteBrand"
 
 type ProductJsonLdInput = {
   name: string
@@ -74,7 +74,7 @@ export function organizationJsonLd(): Record<string, unknown> {
     "@type": "Organization",
     name: "SERBADIGITAL.ID",
     url: base,
-    logo: `${base}/icons/icon.svg`,
+    logo: absoluteUrl(BRAND_ICON_PATH),
     description:
       "Belanja kamera, drone, gadget, dan aksesori — mudah, aman, dan terpercaya di SERBADIGITAL.ID.",
     contactPoint: {

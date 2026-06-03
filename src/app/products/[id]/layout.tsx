@@ -1,13 +1,10 @@
 import type { Metadata } from "next"
-import PocketBase from "pocketbase"
 import { buildPublicMetadata } from "@/lib/seo"
 import { pbFile } from "@/lib/pbImage"
 import { extractProductId, productSlug } from "@/lib/productSlug"
 import { productJsonLd, breadcrumbJsonLd } from "@/lib/seoJsonLd"
 import { absoluteUrl } from "@/lib/siteBrand"
-
-const PB_URL =
-  process.env.NEXT_PUBLIC_POCKETBASE_URL || process.env.POCKETBASE_URL || "http://127.0.0.1:8090"
+import { createServerPocketBase } from "@/lib/pocketbaseServer"
 
 type ProductData = {
   id: string
@@ -36,7 +33,7 @@ type Props = {
 async function fetchProduct(slugOrId: string): Promise<ProductData | null> {
   const id = extractProductId(slugOrId)
   try {
-    const pb = new PocketBase(PB_URL)
+    const pb = createServerPocketBase()
     return await pb.collection("products").getOne<ProductData>(id)
   } catch {
     return null

@@ -21,7 +21,8 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-email": "^6.3.3",
-    "resend": "^6.12.4"
+    "resend": "^6.12.4",
+    "sharp": "^0.34.5"
   },
   "overrides": {
     "uuid": "^11.1.1"

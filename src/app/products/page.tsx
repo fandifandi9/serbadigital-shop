@@ -313,6 +313,7 @@ function ProductsPageContent() {
                   sku_varian?: string
                   stock?: number
                   price_varian?: number
+                  compare_price_varian?: number
                 }>
               }
               for (const v of parsed.items || []) {

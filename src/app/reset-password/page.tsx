@@ -1,44 +1,67 @@
 "use client"
 
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import { CheckCircle2, XCircle, Eye, EyeOff } from "lucide-react"
+import { CheckCircle2, XCircle, Eye, EyeOff, Loader2 } from "lucide-react"
 
 const inputClass =
   "w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 transition placeholder:text-gray-400 focus:border-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
 
+function errorTitle(code?: string): string {
+  if (code === "expired") return "Link Kadaluarsa"
+  if (code === "invalid_token") return "Link Tidak Valid"
+  if (code === "no_token") return "Tidak Ada Permintaan Reset"
+  return "Link Tidak Valid"
+}
+
 function ResetPasswordContent() {
   const searchParams = useSearchParams()
   const router = useRouter()
-  const token = searchParams.get("token") || ""
-  const uid = searchParams.get("uid") || ""
+  const token = (searchParams.get("token") || "").trim()
+  const uid = (searchParams.get("uid") || "").trim()
 
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [status, setStatus] = useState<"form" | "success" | "error">("form")
+  const [status, setStatus] = useState<"loading" | "form" | "success" | "error">("loading")
   const [errorMsg, setErrorMsg] = useState("")
+  const [errorCode, setErrorCode] = useState("")
 
-  if (!token || !uid) {
-    return (
-      <div className="flex min-h-[calc(100vh-5rem)] items-center justify-center bg-gray-50 px-4">
-        <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-xl">
-          <XCircle className="mx-auto mb-4 h-12 w-12 text-red-500" />
-          <h1 className="text-xl font-bold text-gray-900">Link Tidak Valid</h1>
-          <p className="mt-2 text-sm text-gray-500">
-            Link reset password tidak valid atau sudah kadaluarsa.
-          </p>
-          <button
-            onClick={() => router.push("/")}
-            className="mt-6 w-full rounded-xl bg-gray-900 py-3 text-sm font-semibold text-white transition hover:bg-black"
-          >
-            Ke Beranda
-          </button>
-        </div>
-      </div>
-    )
-  }
+  useEffect(() => {
+    if (!token || !uid) {
+      setStatus("error")
+      setErrorCode("missing_params")
+      setErrorMsg("Link reset password tidak lengkap (token atau uid hilang).")
+      return
+    }
+
+    const validate = async () => {
+      try {
+        const res = await fetch("/api/auth/reset-password/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, uid }),
+        })
+        const data = await res.json()
+
+        if (data.valid) {
+          setStatus("form")
+          return
+        }
+
+        setStatus("error")
+        setErrorCode(data.code || "invalid_token")
+        setErrorMsg(data.error || "Link reset password tidak valid atau sudah kadaluarsa.")
+      } catch {
+        setStatus("error")
+        setErrorCode("server")
+        setErrorMsg("Terjadi kesalahan. Coba lagi nanti.")
+      }
+    }
+
+    validate()
+  }, [token, uid])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -66,8 +89,9 @@ function ResetPasswordContent() {
       if (data.success) {
         setStatus("success")
       } else {
+        setErrorCode(data.code || "invalid_token")
         setErrorMsg(data.error || "Gagal reset password.")
-        if (data.error?.includes("expired")) {
+        if (["expired", "invalid_token", "no_token", "not_found"].includes(data.code)) {
           setStatus("error")
         }
       }
@@ -76,6 +100,36 @@ function ResetPasswordContent() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (status === "loading") {
+    return (
+      <div className="flex min-h-[calc(100vh-5rem)] items-center justify-center bg-gray-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-xl">
+          <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin text-gray-400" />
+          <h1 className="text-xl font-bold text-gray-900">Memeriksa link...</h1>
+          <p className="mt-2 text-sm text-gray-500">Mohon tunggu sebentar.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!token || !uid) {
+    return (
+      <div className="flex min-h-[calc(100vh-5rem)] items-center justify-center bg-gray-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-xl">
+          <XCircle className="mx-auto mb-4 h-12 w-12 text-red-500" />
+          <h1 className="text-xl font-bold text-gray-900">Link Tidak Valid</h1>
+          <p className="mt-2 text-sm text-gray-500">{errorMsg}</p>
+          <button
+            onClick={() => router.push("/")}
+            className="mt-6 w-full rounded-xl bg-gray-900 py-3 text-sm font-semibold text-white transition hover:bg-black"
+          >
+            Ke Beranda
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -98,11 +152,17 @@ function ResetPasswordContent() {
         ) : status === "error" ? (
           <div className="text-center">
             <XCircle className="mx-auto mb-4 h-12 w-12 text-red-500" />
-            <h1 className="text-xl font-bold text-gray-900">Link Kadaluarsa</h1>
+            <h1 className="text-xl font-bold text-gray-900">{errorTitle(errorCode)}</h1>
             <p className="mt-2 text-sm text-gray-500">{errorMsg}</p>
             <button
+              onClick={() => router.push("/forgot-password")}
+              className="mt-4 w-full rounded-xl border border-gray-200 py-3 text-sm font-semibold text-gray-900 transition hover:bg-gray-50"
+            >
+              Minta Link Baru
+            </button>
+            <button
               onClick={() => router.push("/")}
-              className="mt-6 w-full rounded-xl bg-gray-900 py-3 text-sm font-semibold text-white transition hover:bg-black"
+              className="mt-3 w-full rounded-xl bg-gray-900 py-3 text-sm font-semibold text-white transition hover:bg-black"
             >
               Ke Beranda
             </button>
@@ -152,7 +212,7 @@ function ResetPasswordContent() {
                 />
               </div>
 
-              {errorMsg && (
+              {errorMsg && status === "form" && (
                 <p className="text-sm text-red-600">{errorMsg}</p>
               )}
 

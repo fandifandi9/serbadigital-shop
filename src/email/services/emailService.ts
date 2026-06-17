@@ -4,7 +4,12 @@ import { EMAIL_CONFIG } from "../config"
 import type { EmailPayload, EmailTemplateName } from "../types"
 import { getEmailTemplate } from "./emailTemplates"
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+const resendApiKey = process.env.RESEND_API_KEY?.trim() || ""
+const resend = resendApiKey ? new Resend(resendApiKey) : null
+
+export function isResendConfigured(): boolean {
+  return Boolean(resendApiKey)
+}
 
 export interface SendResult {
   success: boolean
@@ -18,6 +23,13 @@ export interface SendResult {
  */
 export async function sendEmail(payload: EmailPayload): Promise<SendResult> {
   try {
+    if (!resend) {
+      return {
+        success: false,
+        error: "RESEND_API_KEY belum dikonfigurasi di server (.env / VPS).",
+      }
+    }
+
     const fromAddress = EMAIL_CONFIG.from[payload.from || "noreply"]
     const template = getEmailTemplate(payload.template, payload.templateData)
 

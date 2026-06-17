@@ -12,6 +12,7 @@ import {
 } from "@/lib/productSpecs"
 import { pb } from "@/lib/pocketbase"
 import { useRouter } from "next/navigation"
+import AdminStickySaveBar from "@/components/admin/AdminStickySaveBar"
 import { ProductGallerySlotEmptyHint } from "@/components/admin/ProductGallerySlotHint"
 import Link from "next/link"
 import { ArrowLeft, ImagePlus, Loader2, Save, Trash2 } from "lucide-react"
@@ -173,7 +174,14 @@ export default function CreateProductPage() {
   const useVariants = form.use_variants
   const hasDiscount = compareNum > priceNum && priceNum > 0
   const discountPct = hasDiscount ? Math.round(((compareNum - priceNum) / compareNum) * 100) : 0
-  const previewVariantRow = form.variants.find((v) => v.name.trim() && v.value.trim())
+  const previewVariantRow =
+    form.variants.find(
+      (v) =>
+        v.name.trim() &&
+        v.value.trim() &&
+        parseNumber(v.compare_price_varian) > parseNumber(v.price_varian) &&
+        parseNumber(v.price_varian) > 0,
+    ) || form.variants.find((v) => v.name.trim() && v.value.trim())
   const hasVariantDiscountPreview =
     useVariants &&
     !!previewVariantRow &&
@@ -820,7 +828,7 @@ export default function CreateProductPage() {
           )}
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-6 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:self-start xl:overflow-y-auto">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-2 font-semibold text-slate-900">1. Validasi &amp; tayang</h2>
             <p className="mb-4 text-xs text-slate-500">
@@ -1040,13 +1048,20 @@ export default function CreateProductPage() {
             type="button"
             onClick={handleSubmit}
             disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+            className="hidden w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70 xl:inline-flex"
           >
             {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             {loading ? "Menyimpan..." : "Simpan Produk"}
           </button>
         </div>
       </div>
+
+      <AdminStickySaveBar
+        onSave={() => void handleSubmit()}
+        saving={loading}
+        label="Simpan Produk"
+        savingLabel="Menyimpan..."
+      />
     </div>
   )
 }

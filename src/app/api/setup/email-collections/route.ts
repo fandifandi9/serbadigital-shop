@@ -88,13 +88,13 @@ export async function POST() {
       fieldsToAdd.push({ name: "email_verify_token", type: "text" })
     }
     if (!existingFields.includes("email_verify_expires")) {
-      fieldsToAdd.push({ name: "email_verify_expires", type: "date" })
+      fieldsToAdd.push({ name: "email_verify_expires", type: "text" })
     }
     if (!existingFields.includes("password_reset_token")) {
       fieldsToAdd.push({ name: "password_reset_token", type: "text" })
     }
     if (!existingFields.includes("password_reset_expires")) {
-      fieldsToAdd.push({ name: "password_reset_expires", type: "date" })
+      fieldsToAdd.push({ name: "password_reset_expires", type: "text" })
     }
 
     if (fieldsToAdd.length > 0) {

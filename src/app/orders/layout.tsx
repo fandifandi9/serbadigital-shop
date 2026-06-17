@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
-import { SEO_NOINDEX } from "@/lib/seo"
+import { SEO_NOINDEX, brandedPageTitle } from "@/lib/seo"
 
 export const metadata: Metadata = {
   ...SEO_NOINDEX,
-  title: "Pesanan",
+  title: brandedPageTitle("Pesanan"),
 }
 
 export default function OrdersLayout({ children }: { children: React.ReactNode }) {

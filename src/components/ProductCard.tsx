@@ -280,20 +280,20 @@ export default function ProductCard({
         </button>
       </div>
 
-      <div className={`flex min-h-0 flex-col ${isList ? "min-w-0 flex-1 py-1 pr-1" : "flex-1 p-4"}`}>
-        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-gray-400">{categoryLine}</p>
+      <div className={`flex min-h-0 flex-col ${isList ? "min-w-0 flex-1 py-1 pr-1" : "flex-1 p-3.5"}`}>
+        <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-gray-400">{categoryLine}</p>
 
-        <Link href={productUrl(product)} className="mt-1 block">
+        <Link href={productUrl(product)} className="mt-0.5 block">
           <h3
-            className={`line-clamp-2 font-semibold leading-snug text-gray-900 group-hover:underline ${
-              isList ? "text-sm" : "min-h-[2.75rem] text-sm"
+            className={`line-clamp-2 font-semibold leading-tight text-gray-900 group-hover:underline ${
+              isList ? "text-sm" : "text-[13px]"
             }`}
           >
             {name || (lang === "EN" ? "Product" : "Produk")}
           </h3>
         </Link>
 
-        <div className="mt-2 flex min-h-[26px] items-center justify-between gap-2 text-xs text-gray-500">
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-gray-500">
           <div className="flex min-w-0 items-center gap-1">
             <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" />
             <span className="font-medium text-gray-700">{rating.toFixed(1)}</span>
@@ -308,9 +308,9 @@ export default function ProductCard({
           </span>
         </div>
 
-        <div className={`mt-2 ${isList ? "" : "min-h-[3.25rem]"}`}>
+        <div className={`mt-1.5 ${isList ? "" : "min-h-[2.75rem]"}`}>
           {variants.length > 0 ? (
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <p className="text-[10px] font-medium text-gray-400">
                 {lang === "EN" ? "Variants" : "Varian"} · {variantHint}
               </p>
@@ -359,13 +359,13 @@ export default function ProductCard({
               </div>
             </div>
           ) : (
-            !isList && <div className="h-[3.25rem]" aria-hidden />
+            !isList && <div className="h-[2.75rem]" aria-hidden />
           )}
         </div>
 
-        <div className={`flex items-end justify-between gap-3 ${isList ? "mt-3" : "mt-auto pt-3"}`}>
-          <div className="min-h-[2.75rem] min-w-0">
-            <p className="text-base font-bold leading-tight text-gray-900">
+        <div className={`flex items-end justify-between gap-2 ${isList ? "mt-2" : "mt-auto pt-2"}`}>
+          <div className="min-h-[2.5rem] min-w-0">
+            <p className="text-[15px] font-bold leading-none text-gray-900">
               {variants.length > 0 && !selectedVariant
                 ? variantMin <= 0
                   ? lang === "EN"
@@ -376,7 +376,7 @@ export default function ProductCard({
                     : formatCurrency(variantMin)
                 : formatCurrency(price)}
             </p>
-            <p className="min-h-[1rem] text-xs leading-4 text-gray-400 line-through">
+            <p className="mt-0.5 min-h-[0.875rem] text-[11px] leading-none text-gray-400 line-through">
               {hasDiscount && strikeCompareDisplay > price ? formatCurrency(strikeCompareDisplay) : "\u00a0"}
             </p>
           </div>

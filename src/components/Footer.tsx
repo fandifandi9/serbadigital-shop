@@ -49,7 +49,7 @@ export default function Footer() {
   return (
     <footer className="bg-black text-white px-10 py-12">
 
-      <div className="max-w-6xl mx-auto grid md:grid-cols-3 gap-10 text-sm">
+      <div className="max-w-6xl mx-auto grid gap-10 text-sm sm:grid-cols-2 lg:grid-cols-4">
 
         <div>
           <h3 className="font-bold mb-4">{storeName}</h3>
@@ -81,6 +81,32 @@ export default function Footer() {
             <li>
               <Link href="/contact" className="transition hover:text-white">
                 {lang === "EN" ? "Contact" : "Kontak"}
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="font-bold mb-4">{lang === "EN" ? "Policies" : "Kebijakan"}</h3>
+          <ul className="space-y-2 text-gray-400">
+            <li>
+              <Link href="/kebijakan-privasi" className="transition hover:text-white">
+                {lang === "EN" ? "Privacy Policy" : "Kebijakan Privasi"}
+              </Link>
+            </li>
+            <li>
+              <Link href="/syarat-ketentuan" className="transition hover:text-white">
+                {lang === "EN" ? "Terms of Use" : "Syarat & Ketentuan"}
+              </Link>
+            </li>
+            <li>
+              <Link href="/pengiriman-retur" className="transition hover:text-white">
+                {lang === "EN" ? "Shipping & Returns" : "Pengiriman & Retur"}
+              </Link>
+            </li>
+            <li>
+              <Link href="/garansi-produk" className="transition hover:text-white">
+                {lang === "EN" ? "Product Warranty" : "Garansi Produk"}
               </Link>
             </li>
           </ul>

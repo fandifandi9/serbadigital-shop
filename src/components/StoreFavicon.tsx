@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { useStoreIdentity } from "@/context/StoreIdentityContext"
-import { DEFAULT_STORE_IDENTITY } from "@/lib/storeIdentity"
+import { DEFAULT_STORE_IDENTITY, faviconApiUrl } from "@/lib/storeIdentity"
 
 const FAVICON_RELS = ["icon", "shortcut icon", "apple-touch-icon"] as const
 const MANAGED_ATTR = "data-store-favicon"
@@ -12,7 +12,10 @@ function applyFavicon(href: string) {
   const existing = Array.from(document.querySelectorAll(selector)) as HTMLLinkElement[]
 
   for (const link of existing) {
-    if (link.href !== href) link.href = href
+    if (link.getAttribute(MANAGED_ATTR) !== "1" && link.href !== href) {
+      link.href = href
+      link.type = "image/png"
+    }
   }
 
   for (const rel of FAVICON_RELS) {
@@ -24,12 +27,11 @@ function applyFavicon(href: string) {
       document.head.appendChild(link)
     }
     link.href = href
+    link.type = "image/png"
   }
 }
 
-/**
- * Ikon tab = logo toko via /api/favicon (sama sumber dengan admin, same-origin untuk browser).
- */
+/** Ikon tab — selalu /api/favicon (PNG transparan), admin & toko konsisten. */
 export default function StoreFavicon() {
   const storeIdentity = useStoreIdentity()
   const identity = storeIdentity?.identity ?? DEFAULT_STORE_IDENTITY
@@ -37,9 +39,7 @@ export default function StoreFavicon() {
 
   useEffect(() => {
     if (!ready) return
-    const stamp = identity.version ? `v=${encodeURIComponent(identity.version)}` : `t=${Date.now()}`
-    const base = identity.logoUrl || "/api/favicon"
-    const href = `${base}${base.includes("?") ? "&" : "?"}${stamp}`
+    const href = faviconApiUrl(identity, 32)
     applyFavicon(href)
 
     const observer = new MutationObserver(() => {
@@ -48,7 +48,7 @@ export default function StoreFavicon() {
     observer.observe(document.head, { childList: true, subtree: true })
 
     return () => observer.disconnect()
-  }, [identity.logoUrl, identity.version, ready])
+  }, [identity.version, identity.logoUrl, ready])
 
   return null
 }

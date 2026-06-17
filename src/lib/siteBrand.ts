@@ -16,6 +16,11 @@ export const PRODUCTION_SITE_URL = "https://serbadigitalid.com"
 export const BRAND_ICON_PATH = "/icons/icon.svg"
 export const BRAND_ICON_MASKABLE_PATH = "/icons/icon-maskable.svg"
 
+/** OG / Twitter Card default — PNG 1200×630 dari /api/og-image */
+export const DEFAULT_OG_IMAGE_PATH = "/api/og-image"
+export const OG_IMAGE_WIDTH = 1200
+export const OG_IMAGE_HEIGHT = 630
+
 const LOCAL_DEV_URL = "http://localhost:3000"
 
 function isLocalhostUrl(url: string): boolean {

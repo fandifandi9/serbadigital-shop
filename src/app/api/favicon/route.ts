@@ -1,18 +1,29 @@
+import { clampLogoSize, processLogoPng } from "@/lib/faviconImage"
 import { loadFallbackBrandIconFile, loadStoreLogoFile } from "@/lib/storeLogoServer"
 
 export const runtime = "nodejs"
 
-/** Favicon dinamis — mengikuti Logo toko di admin (tanpa bocorkan settings). */
-export async function GET() {
+/** Favicon dinamis — logo toko PNG transparan. ?size=32 (default) */
+export async function GET(req: Request) {
+  const size = clampLogoSize(new URL(req.url).searchParams.get("size"), 32)
   const logo = await loadStoreLogoFile()
   const file = logo || (await loadFallbackBrandIconFile())
 
-  return new Response(new Uint8Array(file.buffer), {
-    headers: {
-      "Content-Type": file.contentType,
-      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-      Pragma: "no-cache",
-      Expires: "0",
-    },
-  })
+  try {
+    const png = await processLogoPng(file.buffer, size)
+    return new Response(new Uint8Array(png), {
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      },
+    })
+  } catch (err) {
+    console.error("[favicon] process failed:", err)
+    return new Response(new Uint8Array(file.buffer), {
+      headers: {
+        "Content-Type": file.contentType,
+        "Cache-Control": "no-store",
+      },
+    })
+  }
 }

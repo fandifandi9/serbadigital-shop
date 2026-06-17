@@ -41,7 +41,11 @@ export default function ForgotPasswordPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: normalized }),
       })
-      const data = await res.json()
+      const data = (await res.json()) as { sent?: boolean; error?: string }
+      if (!res.ok) {
+        setError(data.error || "Gagal mengirim email reset. Coba lagi atau hubungi admin.")
+        return
+      }
       if (data.sent) {
         setSent(true)
       } else {

@@ -3,12 +3,11 @@ import { Inter, Manrope } from "next/font/google"
 import ClientRootLayout from "@/components/layout/ClientRootLayout"
 import {
   BRAND_DESCRIPTION,
-  BRAND_ICON_PATH,
   BRAND_NAME,
   BRAND_SHORT,
-  absoluteUrl,
   siteUrl,
 } from "@/lib/siteBrand"
+import { buildSocialImages } from "@/lib/seo"
 import { organizationJsonLd, websiteSearchJsonLd } from "@/lib/seoJsonLd"
 import "./globals.css"
 
@@ -28,10 +27,7 @@ const manrope = Manrope({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
-  title: {
-    default: BRAND_NAME,
-    template: `%s | ${BRAND_NAME}`,
-  },
+  title: BRAND_NAME,
   description: BRAND_DESCRIPTION,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -40,9 +36,12 @@ export const metadata: Metadata = {
     title: BRAND_SHORT,
   },
   icons: {
-    icon: [{ url: "/api/favicon" }],
-    apple: [{ url: "/api/favicon" }],
-    shortcut: ["/api/favicon"],
+    icon: [
+      { url: "/api/favicon?size=32", type: "image/png", sizes: "32x32" },
+      { url: "/api/favicon?size=192", type: "image/png", sizes: "192x192" },
+    ],
+    apple: [{ url: "/api/favicon?size=180", type: "image/png", sizes: "180x180" }],
+    shortcut: ["/api/favicon?size=32"],
   },
   openGraph: {
     type: "website",
@@ -50,13 +49,13 @@ export const metadata: Metadata = {
     siteName: BRAND_NAME,
     title: BRAND_NAME,
     description: BRAND_DESCRIPTION,
-    images: [{ url: absoluteUrl(BRAND_ICON_PATH), alt: BRAND_NAME }],
+    images: buildSocialImages(),
   },
   twitter: {
     card: "summary_large_image",
     title: BRAND_NAME,
     description: BRAND_DESCRIPTION,
-    images: [absoluteUrl(BRAND_ICON_PATH)],
+    images: buildSocialImages().map((img) => img.url),
   },
   alternates: {
     canonical: siteUrl(),

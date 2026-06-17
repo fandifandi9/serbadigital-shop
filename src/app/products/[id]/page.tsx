@@ -27,6 +27,7 @@ import CartQuantityInput from "@/components/cart/CartQuantityInput"
 import AffiliateGuestCheckoutBar from "@/components/affiliate/AffiliateGuestCheckoutBar"
 import BrandMark from "@/components/brand/BrandMark"
 import ProductZoomModal from "@/components/ProductZoomModal"
+import { variantComparePrice, variantHasDiscount } from "@/lib/variantPricing"
 import {
   ArrowLeft,
   ChevronDown,
@@ -382,19 +383,50 @@ export default function ProductDetailPage() {
       ? Number(selectedVariant?.weight_varian ?? Number(product.weight || 0))
       : Number(product.weight || 0)
   const effectiveSku = selectedVariant?.sku_varian || product.sku
-  const effectiveCompare = (() => {
-    if (!selectedVariant) return compare
-    const r = selectedVariant.compare_price_varian
-    if (r !== undefined && r !== null && String(r).trim() !== "" && !Number.isNaN(Number(r))) {
-      return Math.max(0, Number(r))
-    }
-    return compare
-  })()
-  const hasDiscount = !needsVariantChoice && effectiveCompare > effectivePrice && effectivePrice > 0
+  const cheapestVariant =
+    variants.length > 0
+      ? variants.reduce<ProductVariantRecord | null>((best, v) => {
+          const p = Math.max(0, Number(v.price_varian) || 0)
+          if (p <= 0) return best
+          if (!best || p < Math.max(0, Number(best.price_varian) || 0)) return v
+          return best
+        }, null)
+      : null
+  const cheapestVariantCompare = cheapestVariant ? variantComparePrice(cheapestVariant, compare) : compare
+  const effectiveCompare = selectedVariant
+    ? variantComparePrice(selectedVariant, compare)
+    : cheapestVariantCompare
+  const hasVariantCatalogDiscount =
+    variants.length > 0 &&
+    variantPriceMin > 0 &&
+    variants.some((v) => variantHasDiscount(v, compare))
+  const hasDiscount = needsVariantChoice
+    ? hasVariantCatalogDiscount
+    : effectiveCompare > effectivePrice && effectivePrice > 0
   const discountPct = hasDiscount
-    ? clamp(Math.round(((effectiveCompare - effectivePrice) / effectiveCompare) * 100), 1, 99)
+    ? needsVariantChoice
+      ? clamp(
+          Math.max(
+            ...variants
+              .map((v) => {
+                const p = Math.max(0, Number(v.price_varian) || 0)
+                const c = variantComparePrice(v, compare)
+                if (c <= p || p <= 0) return 0
+                return Math.round(((c - p) / c) * 100)
+              })
+              .filter((n) => n > 0),
+            1,
+          ),
+          1,
+          99,
+        )
+      : clamp(Math.round(((effectiveCompare - effectivePrice) / effectiveCompare) * 100), 1, 99)
     : 0
-  const saved = hasDiscount ? effectiveCompare - effectivePrice : 0
+  const saved = hasDiscount
+    ? needsVariantChoice
+      ? Math.max(0, effectiveCompare - variantPriceMin)
+      : effectiveCompare - effectivePrice
+    : 0
   const badge = getBadgeText(labels, hasDiscount)
   const rating = clamp(Number(product.rating_avg ?? product.rating) || 0, 0, 5)
   const ratingCount = Math.max(0, Number(product.rating_count) || 0)

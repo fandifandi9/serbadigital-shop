@@ -8,6 +8,11 @@ export const metadata: Metadata = {
     default: "Admin",
     template: "%s | Admin Serbadigital",
   },
+  icons: {
+    icon: [{ url: "/api/favicon?size=32", type: "image/png", sizes: "32x32" }],
+    apple: [{ url: "/api/favicon?size=180", type: "image/png", sizes: "180x180" }],
+    shortcut: ["/api/favicon?size=32"],
+  },
 }
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

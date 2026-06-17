@@ -1,30 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { Loader2 } from "lucide-react"
-import { adminApiHeaders } from "@/lib/adminFetch"
+import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { Eye, EyeOff, ExternalLink, Loader2, Star } from "lucide-react"
+import { adminApiHeaders, adminFetch } from "@/lib/adminFetch"
 import { pb } from "@/lib/pocketbase"
 import { isHeroCollectionMissingError } from "@/lib/heroSlides"
-
-type ReviewRecord = {
-  id: string
-  product_id?: string
-  variant_id?: string
-  order_id?: string
-  user_id?: string
-  user_name?: string
-  user_avatar?: string
-  rating?: number
-  comment?: string
-  is_visible?: boolean
-  created: string
-}
-
-type ProductRecord = {
-  id: string
-  name_id?: string
-  name_en?: string
-}
+import { productUrl } from "@/lib/productSlug"
+import type { EnrichedReview, ReviewRow } from "@/lib/adminReviewEnrichment"
 
 type UserRecord = {
   id: string
@@ -75,12 +58,40 @@ const resolveTargetsFromItem = (item?: OrderItem) => {
   return { productId, variantId }
 }
 
+function formatReviewDate(iso: string) {
+  try {
+    return new Date(iso).toLocaleString("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return iso
+  }
+}
+
+function StarRow({ rating }: { rating: number }) {
+  const r = Math.max(0, Math.min(5, Math.round(rating)))
+  return (
+    <div className="flex items-center gap-0.5">
+      {Array.from({ length: 5 }, (_, i) => (
+        <Star
+          key={i}
+          className={`h-4 w-4 ${i < r ? "fill-amber-400 text-amber-400" : "text-slate-200"}`}
+        />
+      ))}
+      <span className="ml-1.5 text-sm font-semibold text-slate-800">{rating}/5</span>
+    </div>
+  )
+}
+
 export default function AdminReviewsPage() {
-  const [reviews, setReviews] = useState<ReviewRecord[]>([])
+  const [reviews, setReviews] = useState<EnrichedReview[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [ensuring, setEnsuring] = useState(false)
-  const [productNameById, setProductNameById] = useState<Record<string, string>>({})
 
   const ensureCollections = async () => {
     setEnsuring(true)
@@ -93,7 +104,6 @@ export default function AdminReviewsPage() {
         ok?: boolean
         error?: string
         reviews?: { ok: boolean; error?: string }
-        adminConfigured?: boolean
       }
       if (!res.ok || !data.ok) {
         setError(
@@ -114,7 +124,7 @@ export default function AdminReviewsPage() {
     }
   }
 
-  const normalizeBrokenReviewTargets = async (rows: ReviewRecord[]) => {
+  const normalizeBrokenReviewTargets = async (rows: ReviewRow[]) => {
     const orderCache = new Map<string, OrderRecord | null>()
     const userCache = new Map<string, UserRecord | null>()
 
@@ -170,33 +180,17 @@ export default function AdminReviewsPage() {
     setLoading(true)
     setError("")
     try {
-      const initialRows = await pb.collection("reviews").getFullList<ReviewRecord>({
+      const initialRows = await pb.collection("reviews").getFullList<ReviewRow>({
         sort: "-created",
       })
       await normalizeBrokenReviewTargets(initialRows || [])
 
-      const rows = await pb.collection("reviews").getFullList<ReviewRecord>({
-        sort: "-created",
-      })
-      setReviews(rows || [])
-
-      const productIds = [...new Set((rows || []).map((item) => item.product_id).filter(Boolean) as string[])]
-      if (productIds.length === 0) {
-        setProductNameById({})
-        return
+      const res = await adminFetch("/api/admin/reviews/data")
+      const data = (await res.json()) as { reviews?: EnrichedReview[]; error?: string }
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal memuat data ulasan")
       }
-
-      const entries = await Promise.all(
-        productIds.map(async (productId) => {
-          try {
-            const product = await pb.collection("products").getOne<ProductRecord>(productId)
-            return [productId, product.name_id || product.name_en || productId] as const
-          } catch {
-            return [productId, productId] as const
-          }
-        })
-      )
-      setProductNameById(Object.fromEntries(entries))
+      setReviews(data.reviews || [])
     } catch (e) {
       console.error("LOAD REVIEWS:", e)
       if (isHeroCollectionMissingError(e)) {
@@ -204,7 +198,7 @@ export default function AdminReviewsPage() {
           'Koleksi "reviews" belum ada di PocketBase. Klik tombol di bawah untuk membuat otomatis (butuh POCKETBASE_ADMIN_EMAIL/PASSWORD di .env).',
         )
       } else {
-        setError("Gagal memuat ulasan. Periksa API Rules koleksi reviews (admin boleh list/update).")
+        setError(e instanceof Error ? e.message : "Gagal memuat ulasan.")
       }
       setReviews([])
     } finally {
@@ -213,7 +207,7 @@ export default function AdminReviewsPage() {
   }
 
   const recomputeProductRatingCache = async (productId: string) => {
-    const visible = await pb.collection("reviews").getFullList<ReviewRecord>({
+    const visible = await pb.collection("reviews").getFullList<ReviewRow>({
       filter: `product_id = "${productId}" && is_visible = true`,
       fields: "id,rating",
     })
@@ -226,13 +220,14 @@ export default function AdminReviewsPage() {
     })
   }
 
-  const toggleVisibility = async (review: ReviewRecord) => {
+  const toggleVisibility = async (review: EnrichedReview) => {
     const nextVisible = !review.is_visible
     await pb.collection("reviews").update(review.id, {
       is_visible: nextVisible,
     })
-    if (review.product_id) {
-      await recomputeProductRatingCache(review.product_id)
+    const pid = review.productIdResolved || review.product_id
+    if (pid) {
+      await recomputeProductRatingCache(pid)
     }
     await loadReviews()
   }
@@ -246,6 +241,11 @@ export default function AdminReviewsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const stats = useMemo(() => {
+    const visible = reviews.filter((r) => r.is_visible).length
+    return { total: reviews.length, visible, hidden: reviews.length - visible }
+  }, [reviews])
+
   if (loading || ensuring) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-slate-600">
@@ -256,8 +256,16 @@ export default function AdminReviewsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Moderasi Ulasan</h1>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Laporan</p>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">Moderasi Ulasan</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {stats.total} ulasan · {stats.visible} tampil · {stats.hidden} disembunyikan
+          </p>
+        </div>
+      </div>
 
       {error ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
@@ -276,45 +284,159 @@ export default function AdminReviewsPage() {
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="p-3 text-left">Produk</th>
-              <th className="p-3 text-left">Rating</th>
-              <th className="p-3 text-left">Komentar</th>
-              <th className="p-3 text-left">Status</th>
-              <th className="p-3 text-left">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reviews.map((review) => (
-              <tr key={review.id} className="border-t">
-                <td className="p-3">{productNameById[review.product_id || ""] || review.product_id || "-"}</td>
-                <td className="p-3">{Number(review.rating) || 0}/5</td>
-                <td className="p-3">{review.comment || "-"}</td>
-                <td className="p-3">{review.is_visible ? "Visible" : "Hidden"}</td>
-                <td className="p-3">
-                  <button
-                    type="button"
-                    onClick={() => void toggleVisibility(review)}
-                    className="rounded-lg border px-3 py-1"
-                  >
-                    {review.is_visible ? "Hide" : "Approve"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {reviews.length === 0 && (
-              <tr>
-                <td className="p-4 text-gray-500" colSpan={5}>
-                  Belum ada ulasan.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {reviews.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center text-sm text-slate-500">
+          Belum ada ulasan.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {reviews.map((review) => {
+            const productId = review.productIdResolved || review.product_id || ""
+            const rating = Number(review.rating) || 0
+            const storeHref = productId
+              ? productUrl({ id: productId, name_id: review.productTitle })
+              : "#"
+
+            return (
+              <article
+                key={review.id}
+                className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
+                  review.is_visible ? "border-slate-200" : "border-amber-200 ring-1 ring-amber-100"
+                }`}
+              >
+                <div className="flex flex-col gap-4 p-4 sm:flex-row sm:p-5">
+                  {productId ? (
+                    <Link
+                      href={storeHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group flex shrink-0 gap-3 sm:w-72"
+                    >
+                      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                        {review.productImageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={review.productImageUrl}
+                            alt=""
+                            className="h-full w-full object-cover transition group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
+                            No img
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-sm font-semibold text-slate-900 group-hover:text-orange-700">
+                          {review.productTitle}
+                        </p>
+                        {review.productBrand ? (
+                          <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-slate-400">
+                            {review.productBrand}
+                          </p>
+                        ) : null}
+                        {review.productSku ? (
+                          <p className="mt-1 text-[11px] text-slate-500">SKU: {review.productSku}</p>
+                        ) : null}
+                        {review.variantLabel ? (
+                          <p className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            {review.variantLabel}
+                          </p>
+                        ) : null}
+                        {review.productPrice > 0 ? (
+                          <p className="mt-1 text-xs font-semibold text-slate-700">
+                            Rp {review.productPrice.toLocaleString("id-ID")}
+                          </p>
+                        ) : null}
+                        {!review.productFound ? (
+                          <p className="mt-1 text-[11px] text-amber-700">Data produk perlu diperbarui di admin</p>
+                        ) : null}
+                      </div>
+                    </Link>
+                  ) : (
+                    <div className="flex shrink-0 gap-3 sm:w-72">
+                      <div className="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-[10px] text-slate-400">
+                        ?
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-700">{review.productTitle}</p>
+                        <p className="mt-1 text-xs text-amber-700">Produk tidak terhubung</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1 border-t border-slate-100 pt-4 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{review.user_name || "Pelanggan"}</p>
+                        <p className="text-xs text-slate-500">{formatReviewDate(review.created)}</p>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          review.is_visible
+                            ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                            : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                        }`}
+                      >
+                        {review.is_visible ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5" /> Tampil
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" /> Disembunyikan
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="mt-3">
+                      <StarRow rating={rating} />
+                    </div>
+
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                      {review.comment?.trim() || "—"}
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void toggleVisibility(review)}
+                        className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                          review.is_visible
+                            ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                            : "bg-emerald-600 text-white hover:bg-emerald-700"
+                        }`}
+                      >
+                        {review.is_visible ? "Sembunyikan" : "Setujui & tampilkan"}
+                      </button>
+                      {productId ? (
+                        <>
+                          <Link
+                            href={`/admin/products/${productId}/edit`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            Edit produk
+                          </Link>
+                          <Link
+                            href={storeHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            Lihat di toko
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

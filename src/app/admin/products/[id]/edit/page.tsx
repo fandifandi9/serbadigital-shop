@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
+import AdminStickySaveBar from "@/components/admin/AdminStickySaveBar"
 import { ProductGallerySlotEmptyHint } from "@/components/admin/ProductGallerySlotHint"
 import type { CategoryRecord } from "@/lib/categories"
 import { categoryLangLabel, categoryProductKey, fetchActiveCategoriesSorted } from "@/lib/categories"
@@ -187,6 +188,8 @@ export default function EditProductPage() {
   const [initialImageNames, setInitialImageNames] = useState<string[]>([])
   const [saveError, setSaveError] = useState("")
   const [categoryRows, setCategoryRows] = useState<CategoryRecord[]>([])
+  const [compareFieldReady, setCompareFieldReady] = useState<boolean | null>(null)
+  const [variantFieldSetupLoading, setVariantFieldSetupLoading] = useState(false)
 
   const formatNumber = (value: string | number) => {
     const raw = String(value ?? "").replaceAll(".", "").replace(/\D/g, "")
@@ -205,7 +208,14 @@ export default function EditProductPage() {
     if (form.listing_status === "preorder") return "Preorder"
     return "Aktif"
   }, [form.listing_status])
-  const previewVariantRow = form.variants.find((v) => v.name.trim() && v.value.trim())
+  const previewVariantRow =
+    form.variants.find(
+      (v) =>
+        v.name.trim() &&
+        v.value.trim() &&
+        parseNumber(v.compare_price_varian) > parseNumber(v.price_varian) &&
+        parseNumber(v.price_varian) > 0,
+    ) || form.variants.find((v) => v.name.trim() && v.value.trim())
   const hasVariantDiscountPreview =
     useVariants &&
     !!previewVariantRow &&
@@ -221,6 +231,43 @@ export default function EditProductPage() {
   useEffect(() => {
     void fetchActiveCategoriesSorted().then(setCategoryRows).catch(() => setCategoryRows([]))
   }, [])
+
+  useEffect(() => {
+    void fetch("/api/setup/product-variants", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data: { ready?: boolean }) => setCompareFieldReady(Boolean(data.ready)))
+      .catch(() => setCompareFieldReady(false))
+  }, [])
+
+  const runCompareFieldSetup = async () => {
+    setVariantFieldSetupLoading(true)
+    try {
+      const token = pb.authStore.token
+      if (!token) {
+        alert("Sesi admin habis. Login ulang.")
+        return
+      }
+      const res = await fetch("/api/admin/product-variants/setup", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
+      if (data.ok) {
+        setCompareFieldReady(true)
+        alert(
+          data.message?.includes("added")
+            ? "Field compare_price_varian berhasil dibuat. Isi harga coret varian lalu simpan lagi."
+            : "Field compare_price_varian sudah ada. Isi harga coret lalu simpan.",
+        )
+      } else {
+        alert(data.error || data.message || "Gagal membuat field PocketBase.")
+      }
+    } catch {
+      alert("Gagal menghubungi server setup.")
+    } finally {
+      setVariantFieldSetupLoading(false)
+    }
+  }
 
   useEffect(() => {
     const loadProduct = async () => {
@@ -534,15 +581,18 @@ export default function EditProductPage() {
         await pb.collection("product_variants").delete(deleteId)
       }
 
+      let compareNotPersisted = false
+
       for (let i = 0; i < validVariants.length; i++) {
         const variant = validVariants[i]
+        const expectedCompare = Math.max(0, parseNumber(variant.compare_price_varian))
         const payload = new FormData()
         payload.append("product_id", params.id)
         payload.append("name", variant.name.trim())
         payload.append("value", variant.value.trim())
         payload.append("sku_varian", variant.sku_varian.trim())
         payload.append("price_varian", String(parseNumber(variant.price_varian)))
-        payload.append("compare_price_varian", String(Math.max(0, parseNumber(variant.compare_price_varian))))
+        payload.append("compare_price_varian", String(expectedCompare))
         payload.append("weight_varian", String(parseNumber(variant.weight_varian)))
         payload.append("stock", String(Math.max(0, parseNumber(variant.stock))))
         payload.append("sort_order", String(i + 1))
@@ -550,11 +600,29 @@ export default function EditProductPage() {
         if (variant.image?.startsWith("data:image/")) {
           payload.append("image", dataUrlToFile(variant.image, `variant-${i + 1}.webp`))
         }
+        let recordId = variant.id
         if (variant.id) {
           await pb.collection("product_variants").update(variant.id, payload)
         } else {
-          await pb.collection("product_variants").create(payload)
+          const created = await pb.collection("product_variants").create<{ id: string }>(payload)
+          recordId = created.id
         }
+        if (expectedCompare > 0 && recordId) {
+          const saved = await pb.collection("product_variants").getOne<{ compare_price_varian?: number }>(recordId)
+          const got = Math.max(0, Number(saved.compare_price_varian) || 0)
+          if (got !== expectedCompare) compareNotPersisted = true
+        }
+      }
+
+      if (compareNotPersisted) {
+        setCompareFieldReady(false)
+        setSaveError(
+          "Harga coret varian tidak tersimpan di PocketBase. Klik «Buat field harga coret» di bagian varian, lalu simpan lagi.",
+        )
+        alert(
+          "Produk tersimpan, tetapi harga coret varian tidak masuk database.\n\nKlik tombol «Buat field harga coret» lalu isi ulang harga coret dan simpan.",
+        )
+        return
       }
 
       alert("Produk berhasil diperbarui")
@@ -766,6 +834,24 @@ export default function EditProductPage() {
               Inventaris angka internal; pembeli melihat <b>Habis</b> / <b>Menipis</b> (1–{LOW_STOCK_MAX_UNITS}) / <b>Tersedia</b> (&gt;
               {LOW_STOCK_MAX_UNITS}).
             </p>
+            {useVariants && compareFieldReady === false ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                <p className="text-xs text-amber-900">
+                  Field <b>compare_price_varian</b> belum ada di PocketBase — harga coret selalu kembali ke 0 setelah simpan.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void runCompareFieldSetup()}
+                  disabled={variantFieldSetupLoading}
+                  className="shrink-0 rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+                >
+                  {variantFieldSetupLoading ? "Memproses..." : "Buat field harga coret"}
+                </button>
+              </div>
+            ) : null}
+            {useVariants && compareFieldReady === true ? (
+              <p className="mt-2 text-[11px] font-medium text-emerald-700">Field harga coret varian siap di PocketBase.</p>
+            ) : null}
           </div>
 
           {!useVariants && (
@@ -956,7 +1042,7 @@ export default function EditProductPage() {
           )}
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-6 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:self-start xl:overflow-y-auto">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-2 font-semibold text-slate-900">1. Validasi &amp; tayang</h2>
             <p className="mb-4 text-xs text-slate-500">
@@ -1183,13 +1269,20 @@ export default function EditProductPage() {
             type="button"
             onClick={handleSubmit}
             disabled={saving}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
+            className="hidden w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70 xl:inline-flex"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             {saving ? "Menyimpan..." : "Simpan Perubahan"}
           </button>
         </div>
       </div>
+
+      <AdminStickySaveBar
+        onSave={() => void handleSubmit()}
+        saving={saving}
+        label="Simpan Perubahan"
+        savingLabel="Menyimpan..."
+      />
     </div>
   )
 }

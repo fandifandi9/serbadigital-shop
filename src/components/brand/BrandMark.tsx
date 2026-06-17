@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useStoreIdentity } from "@/context/StoreIdentityContext"
-import { storeLogoSrc } from "@/lib/storeIdentity"
+import { storeLogoApiUrl } from "@/lib/storeIdentity"
 import { BRAND_NAME, BRAND_SHORT } from "@/lib/siteBrand"
 
 type Props = {
@@ -35,21 +35,19 @@ export default function BrandMark({
       ? identity.storeName || BRAND_NAME
       : identity.storeShortName || BRAND_SHORT
   const textClass = inverted ? "text-white" : "text-gray-900"
-  const hasRealLogo = !!identity.logoUrl
+  const logoSrc = storeLogoApiUrl(identity, s.box * 2)
 
   const inner = (
     <>
-      {hasRealLogo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={identity.logoUrl!}
-          alt=""
-          width={s.box}
-          height={s.box}
-          className="shrink-0 rounded-lg object-contain"
-          aria-hidden
-        />
-      ) : null}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={logoSrc}
+        alt=""
+        width={s.box}
+        height={s.box}
+        className="shrink-0 object-contain"
+        aria-hidden
+      />
       {showText ? (
         <span className={`truncate font-bold tracking-wide ${s.text} ${textClass}`}>{label}</span>
       ) : null}
